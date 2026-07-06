@@ -24,11 +24,17 @@ test-fast:
 test:
 	uv run pytest --cov
 
+# Honest stub until apps/api has tests, then real pytest. The find patterns mirror
+# pytest's DEFAULT python_files (test_*.py / *_test.py); if pyproject ever overrides
+# python_files, update these to match. Once tests exist we tolerate ONLY exit 5
+# ("nothing collected" — e.g. every api test is integration-marked and deselected);
+# failures (1) and collection/usage errors (2) are never masked.
 test-api:
 	@if find apps/api \( -name 'test_*.py' -o -name '*_test.py' \) 2>/dev/null | grep -q .; then \
-		uv run pytest apps/api -m "not integration"; \
+		uv run pytest apps/api -m "not integration"; ec=$$?; \
+		[ $$ec -eq 0 ] || [ $$ec -eq 5 ] || exit $$ec; \
 	else \
-		echo "⏳ no apps/api tests yet — API tests land in Phase 0 task 4 (then this runs pytest with NO exit-code masking)"; \
+		echo "⏳ no apps/api tests yet — API tests land in Phase 0 task 4"; \
 	fi
 
 test-web:
@@ -42,11 +48,14 @@ lint:
 	uv run ruff format --check .
 
 # Source packages (strict) and their test suites are checked in separate mypy runs —
-# mypy refuses to mix -p PACKAGE with file paths in one invocation. Add each test dir
-# to the second run as a package gains its first test (mirrors coverage source_pkgs).
+# mypy refuses to mix -p PACKAGE with file paths in one invocation. The test dirs are
+# auto-discovered (every tests/ dir that actually holds a .py file, so .gitkeep-only
+# dirs are skipped) — a new package's tests can never silently escape strict checking.
 typecheck:
 	uv run mypy -p common -p ingestion -p retrieval -p agents -p evals -p api
-	uv run mypy packages/common/tests
+	@dirs=$$(for d in $$(find packages apps -type d -name tests); do \
+		find "$$d" -name '*.py' | grep -q . && printf '%s ' "$$d"; done); \
+	[ -z "$$dirs" ] || uv run mypy $$dirs
 
 eval:
 	@echo "stub: dev-subset eval — no golden dataset until Phase 3"
