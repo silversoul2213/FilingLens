@@ -1,0 +1,18 @@
+# Pre-commit hooks. Uses the LOCAL ruff from the uv env (repo: local +
+# language: system) so hooks work offline with the pinned ruff and need no
+# network fetch on commit. Prettier hook is added in Phase 0 task 2 (web).
+repos:
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: ruff check
+        entry: uv run ruff check --fix
+        language: system
+        types_or: [python, pyi]
+        require_serial: true
+      - id: ruff-format
+        name: ruff format
+        entry: uv run ruff format
+        language: system
+        types_or: [python, pyi]
+        require_serial: true
