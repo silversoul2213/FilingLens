@@ -25,7 +25,11 @@ test:
 	uv run pytest --cov
 
 test-api:
-	uv run pytest apps/api -m "not integration" || [ $$? -eq 5 ]
+	@if find apps/api \( -name 'test_*.py' -o -name '*_test.py' \) 2>/dev/null | grep -q .; then \
+		uv run pytest apps/api -m "not integration"; \
+	else \
+		echo "⏳ no apps/api tests yet — API tests land in Phase 0 task 4 (then this runs pytest with NO exit-code masking)"; \
+	fi
 
 test-web:
 	@echo "⏳ 'make test-web' (Vitest + RTL + MSW) lands in Phase 0 task 2"
@@ -37,8 +41,12 @@ lint:
 	uv run ruff check .
 	uv run ruff format --check .
 
+# Source packages (strict) and their test suites are checked in separate mypy runs —
+# mypy refuses to mix -p PACKAGE with file paths in one invocation. Add each test dir
+# to the second run as a package gains its first test (mirrors coverage source_pkgs).
 typecheck:
 	uv run mypy -p common -p ingestion -p retrieval -p agents -p evals -p api
+	uv run mypy packages/common/tests
 
 eval:
 	@echo "stub: dev-subset eval — no golden dataset until Phase 3"
