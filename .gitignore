@@ -37,3 +37,6 @@ test-results/
 
 # --- Local Claude Code overrides (never shared) ---
 .claude/settings.local.json
+# Subagent scratch memory is per-developer, machine-local, and churns; keep it out
+# of the repo. Durable, shareable checklists belong in docs/ or CLAUDE.md instead.
+.claude/agent-memory/
