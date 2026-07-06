@@ -1,0 +1,81 @@
+# Local environment & gotchas
+
+Durable notes a cold session (human or agent) needs **before** running Docker,
+`make dev`, or `make test`. Human-supplied project inputs (EDGAR contact email,
+ticker universe) live in `docs/PROJECT_FACTS.md`; this file is about the *dev
+environment and toolchain*.
+
+Detailed, subagent-facing review notes live under `.claude/agent-memory/` (tracked).
+This file is the human-facing summary and the pointer to those.
+
+---
+
+## Docker runs via Colima (not Docker Desktop)
+
+On the primary dev machine, Docker is provided by **Colima** (a headless Lima VM),
+not Docker Desktop. This matters for `make dev` and integration tests (`make test`,
+which needs the pgvector/langfuse compose stack).
+
+- **Start Colima before anything that touches Docker:** `colima start` before
+  `make dev` / `make test`. If containers can't be reached, check `colima status`
+  and `docker ps` first.
+- Compose v2 is the `docker compose` plugin, symlinked into
+  `~/.docker/cli-plugins/docker-compose`; the active `docker context` is `colima`.
+- Set up this way during the FilingLens bootstrap (2026-07-06) because Docker
+  Desktop was not installed.
+
+### Gotcha: `colima start` can knock out host DNS
+
+**Symptom:** right after `colima start`, name resolution dies — `git push`, `brew`,
+and EDGAR fetches fail with "could not resolve host".
+
+**Cause:** Wi-Fi is left with only a dead IPv6 link-local resolver and no explicit
+DNS servers.
+
+**Diagnose:** `nslookup github.com` fails; `networksetup -getdnsservers Wi-Fi`
+returns nothing / "There aren't any DNS Servers set".
+
+**Fix (set explicit resolvers once):**
+
+```sh
+sudo networksetup -setdnsservers Wi-Fi 1.1.1.1 8.8.8.8
+# revert to DHCP-provided DNS with:
+sudo networksetup -setdnsservers Wi-Fi Empty
+```
+
+If the network breaks around `make dev`, check host DNS **before** debugging anything
+else.
+
+---
+
+## Toolchain baselines
+
+- **Python 3.12 via uv** (pinned in `.python-version`). `make setup` runs
+  `uv python install 3.12` + `uv sync --all-packages --all-groups` +
+  `uv run pre-commit install`.
+- **Node ≥ 20 + pnpm via corepack** for the web workspace (lands in Phase 0 task 2;
+  `make setup` skips the pnpm step until `apps/web/package.json` exists).
+- **Pre-commit** runs the pinned local ruff (check + format) on Python files;
+  the prettier hook is added with the web workspace.
+
+---
+
+## Known tooling footguns & parked decisions (Phase 0)
+
+Durable record of Task-1 tooling decisions a future change could silently break.
+Full detail is in the tracked subagent notes under `.claude/agent-memory/`.
+
+- **`make test-api` masks only pytest exit 5** ("nothing collected"), never 1
+  (failures) or 2 (collection error) — masking those would be silent-green. The two
+  `find` patterns are hard-coded to pytest's *default* `python_files`; **revisit when
+  real API tests land (Phase 0 task 4)**, and update the patterns if `python_files`
+  is ever overridden in `pyproject.toml`. See
+  `.claude/agent-memory/code-reviewer/reference-pytest-exit-codes.md`.
+- **`asyncio_default_fixture_loop_scope` is pinned** (commit `d77a360`) to silence the
+  pytest-asyncio default-loop-scope warning — a deliberate setting, **now set**, not a
+  smell.
+- **Test suites are strict-mypy-checked** via an auto-discovered second mypy run
+  (commit `2353b9f`). Excluding tests from mypy was the original conscious choice; that
+  exclusion is now **closed** — every `tests/` dir holding a `.py` file is picked up, so
+  a new package's tests can't silently escape strict checking. Flag any future
+  re-exclusion as a silent-green risk.

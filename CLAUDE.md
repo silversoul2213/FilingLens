@@ -46,6 +46,7 @@ packages/agents    Router, planner, retrieval/table agents, synthesizer, verifie
 packages/evals     Metrics, runner, golden dataset (FROZEN — see hard rules)
 packages/common    Shared models, config, logging, cost meter
 docs/METRICS.md    Living scoreboard: current phase, targets vs actuals, threshold log
+docs/ENVIRONMENT.md Local env & gotchas (Colima before Docker, DNS fix, tooling footguns)
 IMPLEMENTATION_PLAN.md  Phase-by-phase plan. Read only the current phase into context.
 ```
 
