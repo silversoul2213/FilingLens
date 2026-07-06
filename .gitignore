@@ -1,0 +1,36 @@
+# FilingLens root .gitignore
+# Secrets and bulk data must be unignorable-by-accident from minute one.
+# Phase 0 may extend this file.
+
+# --- Secrets / environment ---
+.env
+.env.*
+!.env.example
+
+# --- Bulk data & model artifacts ---
+data/
+models/
+
+# --- Python ---
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# --- Node / Next.js ---
+node_modules/
+.next/
+dist/
+coverage/
+
+# --- Playwright / test artifacts ---
+playwright-report/
+test-results/
+
+# --- OS / editor cruft ---
+.DS_Store
+
+# --- Local Claude Code overrides (never shared) ---
+.claude/settings.local.json
