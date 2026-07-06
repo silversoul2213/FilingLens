@@ -50,3 +50,16 @@ def test_to_decimal_rejects_none() -> None:
 def test_to_decimal_rejects_non_numeric_string() -> None:
     with pytest.raises(ValueError):
         to_decimal("not a number")
+
+
+@pytest.mark.parametrize("bad", ["NaN", "sNaN", "Infinity", "-Infinity"])
+def test_to_decimal_rejects_non_finite_string(bad: str) -> None:
+    # NaN / Infinity are valid Decimal literals but nonsensical as money: they
+    # silently corrupt sums and comparisons (NaN != NaN). They must be refused.
+    with pytest.raises(ValueError):
+        to_decimal(bad)
+
+
+def test_to_decimal_rejects_non_finite_decimal() -> None:
+    with pytest.raises(ValueError):
+        to_decimal(Decimal("NaN"))
