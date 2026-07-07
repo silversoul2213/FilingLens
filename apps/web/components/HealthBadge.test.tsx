@@ -48,4 +48,24 @@ describe("HealthBadge", () => {
 
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("api: unreachable"));
   });
+
+  it('surfaces a non-ok status verbatim ("api: degraded")', async () => {
+    // A 200 with status !== "ok" (e.g. DB down) is a valid contract response and
+    // must render as-is, not as "unreachable".
+    server.use(http.get(healthUrl, () => HttpResponse.json({ status: "degraded" })));
+
+    renderWithClient(<HealthBadge />);
+
+    expect(await screen.findByText("api: degraded")).toBeInTheDocument();
+  });
+
+  it('shows "api: unreachable" when the payload violates the schema', async () => {
+    // 200 but an unknown status → HealthSchema.parse throws at the boundary → the
+    // query errors → the unreachable branch (never trust an out-of-contract body).
+    server.use(http.get(healthUrl, () => HttpResponse.json({ status: "weird" })));
+
+    renderWithClient(<HealthBadge />);
+
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("api: unreachable"));
+  });
 });
