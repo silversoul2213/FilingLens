@@ -49,6 +49,11 @@ docstring-code-format = true
 [tool.mypy]
 python_version = "3.12"
 strict = true
+# Pydantic v2 uses dataclass_transform, so mypy sees BaseSettings fields as
+# required __init__ args even though they load from the environment. The official
+# plugin special-cases BaseSettings (env-loaded fields aren't required at the call
+# site) and tightens validation on all pydantic models — the right default here.
+plugins = ["pydantic.mypy"]
 namespace_packages = true
 explicit_package_bases = true
 warn_unused_configs = true

@@ -10,7 +10,9 @@ internals. NOTE: ``/health`` is intentionally *total* and must never reach these
 handlers — the web health contract only accepts ``{status}``.
 """
 
-from fastapi import FastAPI
+import structlog
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 
@@ -42,7 +44,24 @@ class ErrorEnvelope(BaseModel):
     error: ErrorBody
 
 
+def _envelope(status_code: int, code: str, message: str) -> JSONResponse:
+    request_id = structlog.contextvars.get_contextvars().get("request_id")
+    body = ErrorEnvelope(
+        error=ErrorBody(code=code, message=message, request_id=request_id)
+    )
+    return JSONResponse(status_code=status_code, content=body.model_dump())
+
+
 def register_exception_handlers(app: FastAPI) -> None:
     """Register the AppError handler + generic 500 fallback on ``app``."""
-    # skeleton — implemented in the feat commit
-    return None
+
+    @app.exception_handler(AppError)
+    async def _handle_app_error(_request: Request, exc: AppError) -> JSONResponse:
+        return _envelope(exc.http_status, exc.code, exc.message)
+
+    @app.exception_handler(Exception)
+    async def _handle_unexpected(_request: Request, exc: Exception) -> JSONResponse:
+        # Log the real cause server-side (with the bound request id); the client
+        # only ever sees a generic message.
+        structlog.get_logger().error("unhandled_exception", exc_info=exc)
+        return _envelope(500, "internal_error", "Internal Server Error")

@@ -24,9 +24,8 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    # skeleton: placeholder default (removed in the feat commit) so the
-    # fail-fast behavior is genuinely red before it is implemented.
-    database_url: str = ""
+    # Required, no default → missing env raises pydantic ValidationError.
+    database_url: str
 
 
 @lru_cache

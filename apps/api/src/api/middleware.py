@@ -9,7 +9,13 @@ the app in a separate task, so contextvars bound here would not reach the
 endpoint, and it interferes with streaming/SSE responses added in later phases.
 """
 
-from starlette.types import ASGIApp, Receive, Scope, Send
+import uuid
+
+import structlog
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+_HEADER = b"x-request-id"
+_MAX_LEN = 200
 
 
 class RequestIdMiddleware:
@@ -19,5 +25,34 @@ class RequestIdMiddleware:
         self.app = app
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        # skeleton — implemented in the feat commit (pass-through for now)
-        await self.app(scope, receive, send)
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        request_id = self._resolve(scope)
+        structlog.contextvars.clear_contextvars()
+        structlog.contextvars.bind_contextvars(request_id=request_id)
+
+        async def send_with_header(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                headers = list(message.get("headers", []))
+                headers.append((_HEADER, request_id.encode()))
+                message["headers"] = headers
+            await send(message)
+
+        try:
+            await self.app(scope, receive, send_with_header)
+        finally:
+            # Never bleed a request id into the next request on this task.
+            structlog.contextvars.clear_contextvars()
+
+    @staticmethod
+    def _resolve(scope: Scope) -> str:
+        headers: dict[bytes, bytes] = dict(scope["headers"])
+        raw = headers.get(_HEADER)
+        if raw is not None:
+            value = raw.decode("latin-1").strip()
+            # Cheap hardening: ignore absurd / non-printable inbound ids.
+            if value and value.isprintable() and len(value) <= _MAX_LEN:
+                return value
+        return str(uuid.uuid4())

@@ -8,19 +8,22 @@ The engine is built once in the app lifespan and its session factory stored on
 from typing import cast
 
 from fastapi import Request
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
 
 
 def build_engine(dsn: str) -> AsyncEngine:
     """Create a lazy async engine (no connection is opened until first query)."""
-    # skeleton — implemented in the feat commit
-    raise NotImplementedError
+    return create_async_engine(dsn, pool_pre_ping=True)
 
 
 def make_sessionmaker(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
     """Session factory bound to ``engine``."""
-    # skeleton — implemented in the feat commit
-    raise NotImplementedError
+    return async_sessionmaker(engine, expire_on_commit=False)
 
 
 def get_sessionmaker(request: Request) -> async_sessionmaker[AsyncSession]:

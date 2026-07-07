@@ -36,3 +36,16 @@ async def test_request_id_is_echoed_verbatim_when_supplied(app: FastAPI) -> None
 
     assert resp.headers["x-request-id"] == "req-abc-123"
     assert resp.json()["request_id"] == "req-abc-123"
+
+
+async def test_request_id_ignores_absurd_inbound_value(app: FastAPI) -> None:
+    _add_ctx_route(app)
+    junk = "x" * 500  # over the length cap → ignored, a fresh uuid is generated
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as ac:
+        resp = await ac.get("/_ctx", headers={"X-Request-ID": junk})
+
+    returned = resp.headers["x-request-id"]
+    assert returned != junk
+    uuid.UUID(returned)  # a real uuid was substituted for the untrusted value

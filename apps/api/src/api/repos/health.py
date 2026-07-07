@@ -1,5 +1,7 @@
 """DB health repository — the only SQL in the health path (``SELECT 1``)."""
 
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 
@@ -11,5 +13,9 @@ class SqlDbHealthChecker:
 
     async def ping(self) -> bool:
         """True if ``SELECT 1`` succeeds; False on any connection/SQL error."""
-        # skeleton — implemented in the feat commit
-        raise NotImplementedError
+        try:
+            async with self._sessionmaker() as session:
+                await session.execute(text("SELECT 1"))
+        except (SQLAlchemyError, OSError):
+            return False
+        return True

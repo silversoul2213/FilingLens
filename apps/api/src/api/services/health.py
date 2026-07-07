@@ -25,6 +25,16 @@ class HealthReport:
 
 
 async def check_health(checker: DbHealthChecker) -> HealthReport:
-    """Probe the DB and classify overall health. Never raises."""
-    # skeleton — implemented in the feat commit
-    raise NotImplementedError
+    """Probe the DB and classify overall health. Never raises.
+
+    up -> ok/up; clean down -> degraded/down; an unexpected failure of the check
+    itself -> error/down. The total-catch keeps ``/health`` from ever escaping
+    into the error-envelope handler (the web contract only accepts ``{status}``).
+    """
+    try:
+        db_up = await checker.ping()
+    except Exception:
+        return HealthReport(status="error", db="down")
+    if db_up:
+        return HealthReport(status="ok", db="up")
+    return HealthReport(status="degraded", db="down")
