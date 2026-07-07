@@ -13,3 +13,12 @@ test-results/
 
 # Python is formatted by ruff, not Prettier.
 *.py
+
+# Hand-authored prose docs — Prettier renormalizes Markdown (tables, list markers,
+# code fences) and mangles intentional wrapping/layout. These are written by hand
+# and reviewed as prose; keep them out of the format hook. (A bare filename with no
+# slash matches at any depth, so nested CLAUDE.md files are covered too.)
+IMPLEMENTATION_PLAN.md
+BOOTSTRAP.md
+CLAUDE.md
+docs/*.md
