@@ -37,7 +37,10 @@ Append rows as metrics are measured. Never overwrite history — add a new row.
 
 | Date | Phase | Metric | Target | Actual | n | Mode (replay/live) | Notes |
 |---|---|---|---|---|---|---|---|
-| | | | | | | | |
+| 2026-07-07 | 0 | PR CI wall time | ≤ 10 min | ~1.6 min | — | n/a | Run 28887041495 on PR #1: `changes`+`api`+`web`+`e2e-mocked` green on a clean runner (COLD `uv sync` + `pnpm install`); `e2e-live` is main-only |
+| 2026-07-07 | 0 | `make test-fast` | ≤ 60 s | 0.9 s | 29 | n/a | offline unit suite, no docker |
+| 2026-07-07 | 0 | Backend coverage (common+api) | ≥ 85% | 98.5% | 180 stmts | n/a | `pytest --cov`, unit+integration vs pgvector service; `main.py` 100% (CORS incl.) |
+| 2026-07-07 | 0 | Lint/type errors (ruff, mypy --strict, eslint, tsc) | 0 | 0 | — | n/a | `api`+`web` CI jobs green |
 
 ## Baselines (measured once, kept for the README)
 
