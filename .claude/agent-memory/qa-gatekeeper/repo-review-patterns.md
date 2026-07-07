@@ -28,6 +28,16 @@ these are the spots most likely to hide a laundered/tautological test or a silen
   red-step impl should be a deliberately-wrong stub that fails on assertions/DID-NOT-RAISE,
   not on import. Confirm the test file is byte-identical between the test-commit and the
   feat-commit (`git diff <test>..<feat> -- <testfile>`), so only the impl flipped red→green.
+  KNOWN NON-BLOCKING PRECEDENT (Phase 0 /health task, 55ee291): ONE test
+  (`test_request_id_ignores_absurd_inbound_value`) + its middleware hardening
+  (`_MAX_LEN`/`isprintable`) landed together in the GREEN commit, NOT tests-first in RED.
+  It's still behavioral (inverting the cap makes `returned != junk` fail), so it's a
+  sequencing nit not laundering — but this is why the byte-identical test-file diff check
+  matters: it surfaces these. RED tree re-run (`git worktree add --detach <red>`) gave 13
+  behavioral fails + clean collection (no import errors) → genuine red→green confirmed.
+  /health endpoint totality is real: RED `check_health` raised NotImplementedError → generic
+  500 handler → endpoint test's `==200` failed. Coverage was 98.48% (fail_under=85), api IS
+  in source_pkgs now, NO suppressions, NO `raise NotImplementedError`/pragma left in shipped src.
 - **Coverage scoping:** root `pyproject.toml` `[tool.coverage.run] source_pkgs` is intentionally
   scoped to only packages that contain executable code (Phase 0 = just `common`). Legit while the
   other 5 members are docstring-only `__init__.py` (0 stmts). Flag if a package gains real code but
