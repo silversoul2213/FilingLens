@@ -84,6 +84,53 @@ integration"; ec=$?; [ $ec -eq 0 ] || [ $ec -eq 5 ] || exit $ec` — i.e. tolera
   var). Pin check: `pgvector/pgvector:pg16`. Confirm pg_isready healthcheck + named volumes, and
   that `.env.example` documents EVERY interpolated var. NOTE: `.env`/`.env.example` reads are
   permission-DENIED to the Read tool — use `git show <commit>:.env.example` instead.
+- **CORS / @live e2e task (Phase 0 task 5, verified clean at 24680dd):** the CORS unit tests
+  (`apps/api/tests/test_cors.py`) are BOTH real guards against a lazy `allow_origins=["*"]`:
+  Starlette with `allow_credentials=False` + `["*"]` returns `access-control-allow-origin: *`
+  for ANY origin, so the positive test (`== "http://localhost:3100"`) AND the negative test
+  (`header not in resp.headers` for evil origin) each fail under `*`. Red-run confirmation:
+  worktree at the red commit needs `uv run pytest` WITHOUT `--no-sync` (fresh worktree venv is
+  empty; `--no-sync` gives `ModuleNotFoundError: api`). Positive test fails red with
+  `KeyError: 'access-control-allow-origin'`; negative test PASSES even with no middleware, so
+  it alone does NOT guard middleware existence. CORS added AFTER RequestIdMiddleware =
+  outermost (Starlette runs last-added first). `create_app(cors_origins=…)` keeps the factory
+  decoupled from `DATABASE_URL` (default `DEFAULT_DEV_ORIGINS`); confirm no `Settings` read at
+  construction. E2E_LIVE gating: mocked `pnpm e2e` = `--grep-invert @live` (only next dev boots,
+  offline), live `e2e:live` = `--grep @live` (config adds a 2nd `uvicorn --factory` webServer).
+  Verify grep selection with `playwright test --list`. NOTE: docs/comments reference
+  `.github/workflows/ci.yml` which does NOT exist yet (Phase 0 task 6, deferred) — dangling
+  forward-ref, non-blocking.
+- **CI workflow (`.github/workflows/ci.yml`, Phase 0 task 6, verified clean at a8c7482):** jobs
+  `changes` (dorny/paths-filter@v3), `api`, `web`, `e2e-mocked`, `e2e-live`. Adversarial results:
+  (1) GREEN IS REAL — run 28887041495 (head 2f91e27) api job: cold `uv sync --all-packages
+--all-groups --locked` ("Prepared 56 packages"), full `uv run pytest --cov` (NO `-m "not
+integration"`, so integration ran: `test_health_integration.py .` PASSED vs the pgvector
+  service, not skipped), `fail_under=85` enforced by pytest-cov ("Required test coverage of 85.0%
+  reached. Total coverage: 98.50%", 180 stmts). Locally reproduced: `DATABASE_URL=...localhost
+:5432... uv run --no-sync pytest --cov` → 30 passed, 98.50%. (2) The gate CAN fail: run
+  28885553973 (head a4631c2, BEFORE `2f91e27` granted `pull-requests: read`) FAILED with
+  `##[error]Resource not accessible by integration` on paths-filter → `changes` red → downstream
+  `needs: changes` jobs skipped → overall run failure. Honest red→green, not silent-green.
+  (3) NO masking constructs (`continue-on-error`/`if: always()`/`|| true` all absent); only
+  `if: !cancelled()` on the coverage upload (does NOT flip a failed job to success) + `if-no-files
+-found: error`. (4) e2e-live is EVENT-gated (`github.event_name == workflow_dispatch || (push &&
+ref==refs/heads/main)`), NOT `needs: changes` — correct (dispatch has no diff base); SKIPPED on
+  every PR run.
+  GOTCHA / TASK-BRIEF CORRECTION: dorny/paths-filter on a `pull_request` diffs against the PR BASE
+  (main), NOT the single pushed commit — so a docs-ONLY commit (a8c7482, only docs/METRICS.md) still
+  RAN api/web/e2e-mocked (run 28887287077, all success), because the cumulative PR diff touches
+  apps/api+packages+apps/web+ci.yml. "Path-filter skips the job" only holds on a single-commit
+  `push` OR a PR whose entire base-diff misses those paths. Jobs running+passing here is honest, not
+  gamed — don't flag the non-skip as wrong.
+  UNVERIFIED-IN-PRACTICE (non-blocking): every observed run SKIPPED e2e-live (all PR events); PR #1
+  never merged, so the `push:main` branch + the @live smoke YAML have NEVER executed — a latent
+  webServer/dual-toolchain error there wouldn't surface until first main push. Exit-gate "CI green
+  on a real PR" is satisfied; @live-on-main is the human's explicit deferral.
+  PATH-FILTER BLIND SPOT (P2, non-blocking): root files in NEITHER filter — `Makefile`,
+  `.pre-commit-config.yaml`, root `conftest.py`, `docs/**` — skip both api+web jobs; e.g. a
+  Makefile-only breakage (the api job runs `make lint`/`make typecheck`) could merge with CI not
+  running. Accepted path-filtering trade-off. (Node 20-deprecation warning on paths-filter@v3 is
+  cosmetic.)
 - **`.claude/agent-memory/` is now TRACKED** (un-ignored in `b529dbd`; the earlier ignore
   `8a47a86` was reversed on purpose). This dir and the rest of `.claude/` (agents, commands,
   hooks, rules, settings.json) are shared team config committed to the repo, so teammates/CI
