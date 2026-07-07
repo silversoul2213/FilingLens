@@ -1,6 +1,7 @@
-# Pre-commit hooks. Uses the LOCAL ruff from the uv env (repo: local +
-# language: system) so hooks work offline with the pinned ruff and need no
-# network fetch on commit. Prettier hook is added in Phase 0 task 2 (web).
+# Pre-commit hooks. Uses LOCAL tools (repo: local + language: system) so hooks
+# work offline with the pinned versions and need no network fetch on commit:
+# ruff from the uv env for Python, and the pnpm-installed prettier for the web
+# workspace (apps/web/node_modules/.bin/prettier).
 repos:
   - repo: local
     hooks:
@@ -15,4 +16,10 @@ repos:
         entry: uv run ruff format
         language: system
         types_or: [python, pyi]
+        require_serial: true
+      - id: prettier
+        name: prettier
+        entry: apps/web/node_modules/.bin/prettier --write --ignore-unknown
+        language: system
+        types_or: [ts, tsx, javascript, jsx, json, markdown, yaml, css]
         require_serial: true

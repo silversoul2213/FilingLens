@@ -15,8 +15,16 @@ setup:
 		echo "⏳ pnpm/web workspace lands in Phase 0 task 2 — skipping pnpm install"; \
 	fi
 
+# Brings up local infra (Postgres/pgvector) + the web dev server. The API
+# (uvicorn) is not runnable yet — it lands in a later Phase 0 task; this target
+# says so rather than pretending. Docker runs via Colima here (see
+# docs/ENVIRONMENT.md, incl. the DNS gotcha) — `docker info` is the readiness gate.
 dev:
-	@echo "⏳ 'make dev' (docker compose: pgvector + langfuse, API, web) lands in Phase 0 task 3"
+	@docker info >/dev/null 2>&1 || { echo "❌ Docker unreachable — is Colima running? Try: colima start  (see docs/ENVIRONMENT.md)"; exit 1; }
+	docker compose up -d db
+	@echo "ℹ️  Postgres (pgvector) is starting on localhost:$${POSTGRES_PORT:-5432} (check: docker compose ps)."
+	@echo "ℹ️  The API (uvicorn) is not runnable yet — it lands in a later Phase 0 task. 'make dev' brings up infra + web only."
+	pnpm --filter web dev
 
 test-fast:
 	uv run pytest -m "not integration"
@@ -38,7 +46,7 @@ test-api:
 	fi
 
 test-web:
-	@echo "⏳ 'make test-web' (Vitest + RTL + MSW) lands in Phase 0 task 2"
+	pnpm --filter web test
 
 e2e:
 	@echo "⏳ 'make e2e' (Playwright) lands in Phase 0 task 5"
