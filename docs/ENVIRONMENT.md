@@ -71,6 +71,24 @@ Playwright's `webServer` (see `apps/web/playwright.config.ts`) boots Next on por
 - If you ever see the e2e suite hit the wrong app, check nothing else is bound to
   3100 and that `E2E_PORT` in the Playwright config still matches.
 
+### The `@live` smoke: `make e2e-live` (real stack)
+
+`pnpm e2e` (the default) is fully mocked and offline. The single `@live` smoke runs the
+REAL stack — a browser at :3100 fetching the API at :8000, backed by Postgres:
+
+- Run it with `make e2e-live` (or `pnpm --filter web e2e:live`). Preconditions: Docker
+  reachable (Colima) and browsers installed once
+  (`pnpm --filter web exec playwright install chromium`).
+- `E2E_LIVE=1` is the switch: it makes `playwright.config.ts` add a SECOND `webServer`
+  that boots `uvicorn` alongside `next dev`, so Playwright manages both processes.
+  Without it, only `next dev` starts (the offline mocked suite).
+- `make e2e-live` brings up the `db` service and blocks until it reports HEALTHY before
+  the browser loads — the health badge fetches once (no client retry), so a half-ready
+  DB would leave it stuck on a non-"ok" state.
+- Cross-origin: the browser calls the API on a different port, so the API must send CORS
+  headers (see the dev origins in `apps/api/src/api/main.py:create_app`). In CI this
+  smoke runs on `main` only (see `.github/workflows/ci.yml`).
+
 ---
 
 ## Known tooling footguns & parked decisions (Phase 0)

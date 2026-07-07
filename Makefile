@@ -2,7 +2,7 @@
 # Phase 0 task 1 implements the Python side; web / docker / CI / eval targets
 # are honest, clearly-labelled stubs replaced in later Phase 0 tasks.
 
-.PHONY: setup dev test-fast test test-api test-web e2e lint typecheck \
+.PHONY: setup dev test-fast test test-api test-web e2e e2e-live lint typecheck \
         eval eval-full gate api-types record-cassettes
 
 setup:
@@ -48,8 +48,33 @@ test-api:
 test-web:
 	pnpm --filter web test
 
+# Mocked-backend Playwright suite: offline (page.route), no API/DB. The single @live
+# smoke is deselected here (pnpm e2e runs --grep-invert @live). Preconditions: a prior
+# `make setup` (pnpm install) and a one-time `pnpm --filter web exec playwright install chromium`.
 e2e:
-	@echo "⏳ 'make e2e' (Playwright) lands in Phase 0 task 5"
+	pnpm --filter web e2e
+
+# The single @live browser smoke against the REAL stack (web -> API -> DB). Brings up
+# Postgres and waits until it actually reports HEALTHY (not merely listening) before the
+# browser loads: the health badge fetches once with no retry, so a half-ready DB would
+# stick it on a non-"ok" state and fail the smoke. Playwright itself boots uvicorn +
+# next dev (E2E_LIVE=1). Docker runs via Colima here (see docs/ENVIRONMENT.md + DNS
+# gotcha). Preconditions as for `make e2e`, plus a reachable Docker.
+e2e-live:
+	@docker info >/dev/null 2>&1 || { echo "❌ Docker unreachable — is Colima running? Try: colima start  (see docs/ENVIRONMENT.md)"; exit 1; }
+	docker compose up -d db
+	@echo "⏳ waiting for Postgres to report healthy…"
+	@cid=$$(docker compose ps -q db); \
+	for _ in $$(seq 1 60); do \
+		[ "$$(docker inspect -f '{{.State.Health.Status}}' $$cid 2>/dev/null)" = "healthy" ] && break; \
+		sleep 1; \
+	done; \
+	[ "$$(docker inspect -f '{{.State.Health.Status}}' $$cid 2>/dev/null)" = "healthy" ] \
+		|| { echo "❌ Postgres did not become healthy within 60s (check: docker compose ps)"; exit 1; }
+	E2E_LIVE=1 \
+	DATABASE_URL=postgresql+asyncpg://$${POSTGRES_USER:-filinglens}:$${POSTGRES_PASSWORD:-filinglens}@localhost:$${POSTGRES_PORT:-5432}/$${POSTGRES_DB:-filinglens} \
+	NEXT_PUBLIC_API_BASE_URL=http://localhost:8000 \
+	pnpm --filter web e2e:live
 
 lint:
 	uv run ruff check .
