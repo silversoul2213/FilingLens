@@ -21,6 +21,9 @@ concurrency:
 
 permissions:
   contents: read
+  # dorny/paths-filter reads the PR's changed-files list via the API on
+  # pull_request events; without this it fails "Resource not accessible by integration".
+  pull-requests: read
 
 jobs:
   # Which parts of the monorepo changed — so PRs only pay for the relevant jobs.
