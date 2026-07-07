@@ -19,8 +19,8 @@ these are the spots most likely to hide a laundered/tautological test or a silen
   Recipe lines are separate shells so make aborts on the first non-zero — no masking
   between the two mypy runs. All green through Phase 0 task-1 + tooling delta thru 2353b9f.
 - **typecheck 2nd run is now AUTO-DISCOVERED (as of 2353b9f):** `dirs=$(find packages apps
-  -type d -name tests ...)` keeping only dirs that hold a `.py` file, then `[ -z "$dirs" ]
-  || mypy $dirs`. Verified: type-error scratch in a previously `.gitkeep`-only dir IS caught
+-type d -name tests ...)` keeping only dirs that hold a `.py` file, then `[ -z "$dirs" ]
+|| mypy $dirs`. Verified: type-error scratch in a previously `.gitkeep`-only dir IS caught
   (make RED); `.gitkeep`-only dirs are skipped (no "no .py files" hard error); empty-dirs
   case guarded by `[ -z ]`. Same-basename files across two test dirs do NOT trip mypy
   "duplicate module" — `consider_namespace_packages=true` resolves them distinctly (tested).
@@ -37,7 +37,7 @@ these are the spots most likely to hide a laundered/tautological test or a silen
   (no golden dataset until Phase 3) — so `gate` PASS is NOT eval-verified. `test-api` uses a
   `find apps/api \( -name 'test_*.py' -o -name '*_test.py' \) | grep -q .` existence guard →
   honest stub while only `.gitkeep` exists. Once tests land it runs `pytest apps/api -m "not
-  integration"; ec=$?; [ $ec -eq 0 ] || [ $ec -eq 5 ] || exit $ec` — i.e. tolerates ONLY exit 5
+integration"; ec=$?; [ $ec -eq 0 ] || [ $ec -eq 5 ] || exit $ec` — i.e. tolerates ONLY exit 5
   ("nothing collected", e.g. all api tests integration-marked & deselected). Verified end-to-end
   at 2353b9f: (a) all-integration test → pytest exit 5 → make GREEN; (b) failing unit → pytest
   exit 1 → make RED (not masked); (c) broken import → pytest exit 2 → make RED (not masked).
@@ -55,7 +55,27 @@ these are the spots most likely to hide a laundered/tautological test or a silen
   so test files must satisfy `strict = true` too. A `value: object`
   boundary signature vs a `str|int|Decimal` union is still a design call (runtime guard for
   untrusted XBRL/user input → `object` is fine).
-- **`.claude/agent-memory/` is gitignored** (this dir). Rest of `.claude/` (agents, commands,
-  hooks, rules, settings.json) IS tracked shared team config. Note the tension: this memory
-  system's own design says it's "shared via version control," so ignoring it means teammates/CI
-  never see accumulated review patterns — defensible as per-developer scratch but worth flagging.
+- **Web tasks (apps/web) review checklist (verified clean thru Phase 0 task 2 / c2b399b):**
+  (1) Python gate (`make gate|test-fast|test|typecheck|lint`) is intentionally Python-ONLY — no
+  web step; web runs via `make test-web` = `pnpm --filter web test`. Confirm the separation still
+  holds (web breakage must not pass `make gate`, and vice-versa). (2) `pnpm --filter web typecheck`
+  MUST run BOTH legs: `tsc --noEmit && tsc -p e2e/tsconfig.json --noEmit` — the e2e tsconfig
+  overrides the parent's `exclude:["e2e"]` (via `include:["**/*.ts"], exclude:[]`) so Playwright
+  specs are actually checked; a single-leg script lets e2e type errors escape. (3) Vitest
+  `include` is scoped to `{app,components,lib}/**/*.test.{ts,tsx}` and `exclude:["e2e"]` — Playwright
+  `.spec.ts` must never be collected by Vitest (global collision). (4) MSW `test/setup.ts` must use
+  `onUnhandledRequest:"error"` + listen/resetHandlers/close lifecycle; Playwright mocked spec uses
+  `page.route` NOT MSW. (5) TDD-red web stub convention here: stub renders a deliberately-wrong
+  literal (e.g. HealthBadge `api: unknown`) so co-located tests fail on ASSERTIONS not import;
+  confirm `git diff <red>..<green> -- <testfile> <spec>` is EMPTY.
+- **docker-compose review:** `docker compose config --services` = only `db` by default;
+  `--profile langfuse config --services` adds `langfuse`+`langfuse-db` (langfuse OFF by default).
+  Plain `docker compose config` must exit 0 with NO .env (interpolation `${VAR:-default}` on every
+  var). Pin check: `pgvector/pgvector:pg16`. Confirm pg_isready healthcheck + named volumes, and
+  that `.env.example` documents EVERY interpolated var. NOTE: `.env`/`.env.example` reads are
+  permission-DENIED to the Read tool — use `git show <commit>:.env.example` instead.
+- **`.claude/agent-memory/` is now TRACKED** (un-ignored in `b529dbd`; the earlier ignore
+  `8a47a86` was reversed on purpose). This dir and the rest of `.claude/` (agents, commands,
+  hooks, rules, settings.json) are shared team config committed to the repo, so teammates/CI
+  DO see accumulated review patterns. The durable environment lessons are also promoted to
+  the human-facing `docs/ENVIRONMENT.md`.
