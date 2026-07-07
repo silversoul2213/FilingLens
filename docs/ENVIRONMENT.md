@@ -60,6 +60,19 @@ else.
 
 ---
 
+## Web e2e runs on a dedicated port (3100)
+
+Playwright's `webServer` (see `apps/web/playwright.config.ts`) boots Next on port
+**3100**, deliberately decoupled from the human dev server's default **3000**.
+
+- **Why:** the suite stays hermetic — it never reuses, nor is confused by, an
+  unrelated app already occupying 3000. `reuseExistingServer` is `true` locally (so a
+  warm 3100 dev server is reused) and `false` in CI (always a fresh boot).
+- If you ever see the e2e suite hit the wrong app, check nothing else is bound to
+  3100 and that `E2E_PORT` in the Playwright config still matches.
+
+---
+
 ## Known tooling footguns & parked decisions (Phase 0)
 
 Durable record of Task-1 tooling decisions a future change could silently break.
