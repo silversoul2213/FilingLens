@@ -43,6 +43,9 @@ jobs:
               - 'packages/**'
               - 'pyproject.toml'
               - 'uv.lock'
+              # The api job runs `make lint` / `make typecheck`, so a Makefile-only
+              # change must still trigger it (else a breakage could merge unseen).
+              - 'Makefile'
               - '.github/workflows/ci.yml'
             web:
               - 'apps/web/**'
