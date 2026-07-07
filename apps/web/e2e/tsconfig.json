@@ -1,0 +1,10 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "types": ["@playwright/test", "node"]
+  },
+  // Override the parent's `exclude` (which lists "e2e" and would self-exclude
+  // this very directory) so the specs here are actually type-checked.
+  "include": ["**/*.ts"],
+  "exclude": []
+}

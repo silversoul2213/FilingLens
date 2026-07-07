@@ -27,6 +27,10 @@ node_modules/
 .next/
 dist/
 coverage/
+# TS incremental build cache (regenerated every build).
+*.tsbuildinfo
+# NOTE: apps/web/next-env.d.ts IS committed (fixed boilerplate) so a fresh-clone
+# `tsc --noEmit` / CI typecheck works without first running `next build`.
 
 # --- Playwright / test artifacts ---
 playwright-report/

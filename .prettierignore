@@ -1,0 +1,15 @@
+# Lockfiles — Prettier would rewrite/corrupt these; they are tool-owned.
+pnpm-lock.yaml
+uv.lock
+
+# Build & dependency output
+node_modules/
+.next/
+dist/
+coverage/
+playwright-report/
+test-results/
+.venv/
+
+# Python is formatted by ruff, not Prettier.
+*.py
