@@ -1,8 +1,10 @@
 """Persist parsed rows to Postgres, idempotently.
 
 Bulk ``INSERT ... ON CONFLICT DO NOTHING`` keyed on each table's unique
-constraint, so a re-run of the backfill adds no duplicate rows. Each insert
-returns the number of rows actually written (conflicts are skipped, not counted).
+constraint, so a re-run of the backfill adds no duplicate rows. Inserts are
+batched: asyncpg caps a statement at 32767 bind parameters, and a company's full
+XBRL history is thousands of facts, so rows are chunked to stay under the cap.
+Each function returns the number of rows actually written (conflicts skipped).
 Track A owns all DB writes today; these are the only writers.
 """
 
@@ -12,14 +14,17 @@ from collections.abc import Sequence
 from typing import Any, cast
 
 from sqlalchemy import CursorResult, select
-from sqlalchemy.dialects.postgresql import Insert
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ingestion.models import Fact, Filing, Section
+from ingestion.models import Base, Fact, Filing, Section
 from ingestion.parser import ParsedSection
 from ingestion.submissions import ParsedFiling
 from ingestion.xbrl import ParsedFact
+
+# Widest table (facts) has 12 columns; 1000 rows/insert = 12k params, safely under
+# asyncpg's 32767 bind-parameter ceiling.
+_MAX_ROWS_PER_INSERT = 1000
 
 # The columns of the facts dedup UNIQUE constraint (uq_facts_accession_concept_period).
 _FactKey = tuple[str, str, str, int, str, str]
@@ -58,12 +63,22 @@ def _reject_in_batch_collisions(facts: Sequence[ParsedFact]) -> None:
         seen.add(key)
 
 
-async def _execute_insert(session: AsyncSession, stmt: Insert) -> int:
-    """Run an insert and return the rows actually written (conflicts excluded)."""
-    result = await session.execute(stmt)
-    # execute() is typed Result[Any]; a DML statement yields a CursorResult, whose
-    # rowcount is the ON CONFLICT-adjusted inserted count.
-    return cast("CursorResult[Any]", result).rowcount
+async def _bulk_insert_ignore(
+    session: AsyncSession,
+    table: type[Base],
+    rows: list[dict[str, Any]],
+    **conflict: Any,
+) -> int:
+    """Insert rows in param-cap-safe chunks, skipping conflicts; return count."""
+    total = 0
+    for start in range(0, len(rows), _MAX_ROWS_PER_INSERT):
+        chunk = rows[start : start + _MAX_ROWS_PER_INSERT]
+        stmt = pg_insert(table).values(chunk).on_conflict_do_nothing(**conflict)
+        result = await session.execute(stmt)
+        # execute() is typed Result[Any]; DML yields a CursorResult whose rowcount
+        # is the ON CONFLICT-adjusted inserted count.
+        total += cast("CursorResult[Any]", result).rowcount
+    return total
 
 
 async def persist_filings(
@@ -86,12 +101,9 @@ async def persist_filings(
         }
         for f in filings
     ]
-    stmt = (
-        pg_insert(Filing)
-        .values(rows)
-        .on_conflict_do_nothing(index_elements=["accession_number"])
+    return await _bulk_insert_ignore(
+        session, Filing, rows, index_elements=["accession_number"]
     )
-    return await _execute_insert(session, stmt)
 
 
 async def persist_facts(session: AsyncSession, facts: Sequence[ParsedFact]) -> int:
@@ -116,12 +128,9 @@ async def persist_facts(session: AsyncSession, facts: Sequence[ParsedFact]) -> i
         }
         for f in facts
     ]
-    stmt = (
-        pg_insert(Fact)
-        .values(rows)
-        .on_conflict_do_nothing(constraint="uq_facts_accession_concept_period")
+    return await _bulk_insert_ignore(
+        session, Fact, rows, constraint="uq_facts_accession_concept_period"
     )
-    return await _execute_insert(session, stmt)
 
 
 async def persist_sections(
@@ -141,12 +150,9 @@ async def persist_sections(
         }
         for s in sections
     ]
-    stmt = (
-        pg_insert(Section)
-        .values(rows)
-        .on_conflict_do_nothing(constraint="uq_sections_filing_key")
+    return await _bulk_insert_ignore(
+        session, Section, rows, constraint="uq_sections_filing_key"
     )
-    return await _execute_insert(session, stmt)
 
 
 async def filing_ids_by_accession(

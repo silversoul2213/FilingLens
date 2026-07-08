@@ -92,6 +92,22 @@ async def test_persist_empty_sequences_are_noops(db_session: AsyncSession) -> No
     assert await filing_ids_by_accession(db_session, []) == {}
 
 
+@pytest.mark.integration
+async def test_persist_facts_batches_beyond_asyncpg_param_limit(
+    db_session: AsyncSession,
+) -> None:
+    # asyncpg caps bind params at 32767; facts has 12 columns, so a single insert
+    # of >~2730 rows overflows it. persist_facts must batch. (The live backfill
+    # tripped this — thousands of annual facts per company.)
+    facts = [
+        replace(_FACT, accession_number=f"9999999999-99-{i:06d}") for i in range(3000)
+    ]
+
+    inserted = await persist_facts(db_session, facts)
+
+    assert inserted == 3000
+
+
 def test_persist_facts_rejects_in_batch_collision() -> None:
     # Two facts that differ only by period (start/end) but share the DB unique
     # tuple (accn, taxonomy, tag, fiscal_year, fiscal_period, unit): ON CONFLICT
