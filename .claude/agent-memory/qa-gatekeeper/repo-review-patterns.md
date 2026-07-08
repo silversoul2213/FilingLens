@@ -155,6 +155,28 @@ ref==refs/heads/main)`), NOT `needs: changes` — correct (dispatch has no diff 
   P2: `make api-types` is still an echo stub at phase end; its inline "lands in Phase 0 task 5"
   comment is now stale (task 5 shipped CORS/e2e without it). Not in gate, hand-authored zod
   HealthSchema is a legit runtime boundary regardless.
+- **DAY-1 FROZEN CONTRACT (`packages/common/retrieval_types.py`, Track A, verified clean pre-impl-commit):**
+  This stub is FROZEN once on main — both parallel tracks import it, neither edits — so contract
+  fidelity to `docs/CONTRACT_DAY1.md` §2 is the whole game: a wrong field name/type/order silently
+  breaks Track B and the freeze makes it costly. HOW TO VERIFY: introspect the LIVE module, don't
+  eyeball — `fields(dc)` for name+order+default, `f.type` for the verbatim annotation string
+  (all 20 fields must match §2: Chunk 12 + RetrievedChunk 4 + SearchFilters 4), `inspect.signature`
+  for the 3 protocol methods (Embedder.embed_documents/embed_query + `dimension:int`, Reranker.rerank,
+  HybridSearcher.search), `__dataclass_params__.frozen` + `hasattr(__slots__)` for `frozen=True,slots=True`,
+  `_is_runtime_protocol` for @runtime_checkable. PROVE the lock test isn't tautological by MUTATING a
+  /tmp copy (reorder ticker↔cik → test_chunk_field...:61 RED; rename score→relevance → test_retrieved...:78 RED)
+  via PYTHONPATH shadow — never edit the file under review. KNOWN NON-BLOCKING: §5 fixture writes CIK
+  non-padded ("320193") vs PROJECT_FACTS 10-digit ("0000320193"); field is `str`, test round-trips the
+  value (`chunk.cik == data["cik"]`) rather than pinning padding, discrepancy flagged in a code comment
+  for humans — reasonable, NOT a defect (padding is an ingestion-normalization decision, not a type-contract one).
+  `Sequence` from `collections.abc` (ruff UP035 forbids typing.Sequence). `score:float` is a RANKING float,
+  legitimately not money — no Decimal/datetime fields belong on a retrieval chunk. GOOD SIGN not to punish:
+  the impl-commit working tree REMOVED a `# type: ignore[misc]` from the immutability test by switching
+  `chunk.text=...` → `setattr(SAMPLE_CHUNK, field_name, ...)` (variable name defeats mypy's static
+  read-only check so the runtime FrozenInstanceError is actually exercised) — a suppression DELETION, not add.
+  TDD real: impl absent from `git ls-tree <test-commit>` → genuinely red. `module-not-measured`
+  coverage warning is benign (module imported at collection before coverage started); retrieval_types.py
+  still shows real 100% (37 stmts, 0 miss) — re-confirm with `--cov=common.retrieval_types` if unsure.
 - **`.claude/agent-memory/` is now TRACKED** (un-ignored in `b529dbd`; the earlier ignore
   `8a47a86` was reversed on purpose). This dir and the rest of `.claude/` (agents, commands,
   hooks, rules, settings.json) are shared team config committed to the repo, so teammates/CI
