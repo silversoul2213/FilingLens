@@ -9,13 +9,14 @@ human-supplied source of truth), independent of the module under test.
 from __future__ import annotations
 
 import pytest
+
 from ingestion.universe import SPRINT_UNIVERSE, company_for
 
 # ticker -> (10-digit zero-padded CIK, us-gaap annual-revenue tag), from
 # docs/PROJECT_FACTS.md §"Tickers (5 — sprint universe)".
 EXPECTED = {
-    "AAPL": ("0000320193", "Revenues"),
-    "MSFT": ("0000789019", "Revenues"),
+    "AAPL": ("0000320193", "RevenueFromContractWithCustomerExcludingAssessedTax"),
+    "MSFT": ("0000789019", "RevenueFromContractWithCustomerExcludingAssessedTax"),
     "NVDA": ("0001045810", "Revenues"),
     "GOOGL": ("0001652044", "RevenueFromContractWithCustomerExcludingAssessedTax"),
     "META": ("0001326801", "RevenueFromContractWithCustomerExcludingAssessedTax"),

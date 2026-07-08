@@ -33,8 +33,20 @@ class Company:
 
 
 SPRINT_UNIVERSE: tuple[Company, ...] = (
-    Company("AAPL", "0000320193", "Revenues"),
-    Company("MSFT", "0000789019", "Revenues"),
+    # AAPL & MSFT switched off us-gaap:Revenues years ago (AAPL after FY2018,
+    # MSFT ~FY2010); their current revenue is tagged RevenueFromContract... like
+    # GOOGL/META. Only NVDA still files us-gaap:Revenues. (Corrected 2026-07-08
+    # against live CompanyConcept data; see docs/PROJECT_FACTS.md.)
+    Company(
+        "AAPL",
+        "0000320193",
+        "RevenueFromContractWithCustomerExcludingAssessedTax",
+    ),
+    Company(
+        "MSFT",
+        "0000789019",
+        "RevenueFromContractWithCustomerExcludingAssessedTax",
+    ),
     Company("NVDA", "0001045810", "Revenues"),
     Company(
         "GOOGL",
