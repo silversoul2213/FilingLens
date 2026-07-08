@@ -14,7 +14,8 @@ import uuid
 import structlog
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-_HEADER = b"x-request-id"
+REQUEST_ID_HEADER = "x-request-id"
+_HEADER = REQUEST_ID_HEADER.encode()
 _MAX_LEN = 200
 
 
@@ -30,14 +31,21 @@ class RequestIdMiddleware:
             return
 
         request_id = self._resolve(scope)
+        # Stash on the ASGI scope so it survives the contextvar teardown below and is
+        # readable (via request.state.request_id) from the unhandled-500 handler, which
+        # runs in Starlette's OUTER ServerErrorMiddleware after this finally has fired.
+        scope.setdefault("state", {})["request_id"] = request_id
         structlog.contextvars.clear_contextvars()
         structlog.contextvars.bind_contextvars(request_id=request_id)
 
         async def send_with_header(message: Message) -> None:
             if message["type"] == "http.response.start":
                 headers = list(message.get("headers", []))
-                headers.append((_HEADER, request_id.encode()))
-                message["headers"] = headers
+                # The error handlers set the header themselves; don't duplicate it on
+                # the AppError path (that response still flows back out through here).
+                if not any(key.lower() == _HEADER for key, _ in headers):
+                    headers.append((_HEADER, request_id.encode()))
+                    message["headers"] = headers
             await send(message)
 
         try:
