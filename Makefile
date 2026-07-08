@@ -3,7 +3,7 @@
 # are honest, clearly-labelled stubs replaced in later Phase 0 tasks.
 
 .PHONY: setup dev test-fast test test-api test-web e2e e2e-live lint typecheck \
-        eval eval-full gate api-types record-cassettes
+        eval eval-full gate api-types record-cassettes migrate backfill
 
 setup:
 	uv python install 3.12
@@ -107,3 +107,15 @@ api-types:
 
 record-cassettes:
 	@echo "stub: cassette recording lands with the first LLM/EDGAR calls (Phase 1+)"
+
+# Apply DB migrations. Track A owns the schema; Alembic config lives in apps/api
+# (env.py imports ingestion.models.Base). Needs Postgres up (`make dev`).
+migrate:
+	@docker info >/dev/null 2>&1 || { echo "❌ Docker unreachable — is Colima running? Try: colima start  (see docs/ENVIRONMENT.md)"; exit 1; }
+	cd apps/api && uv run alembic upgrade head
+
+# Ingest the pinned 5-company universe from live EDGAR into Postgres. Hits the
+# network through EdgarClient (rate-limited, real User-Agent) — set a real
+# EDGAR_USER_AGENT in .env first. Idempotent (ON CONFLICT DO NOTHING).
+backfill:
+	uv run python -m ingestion.backfill --all
