@@ -9,16 +9,23 @@ These are inputs the build depends on. Update this file when any of them change.
 | Sector / analysis universe | US large-cap Technology |
 | License | MIT (see `LICENSE`) |
 
-## Tickers (25)
+## Tickers (5 — sprint universe)
 
-Finalized at bootstrap. May still be revised no later than Phase 1 (per `BOOTSTRAP.md`
-Part A). The system ingests only these companies' filings; the golden eval set is
+Narrowed to a tag-consistent 5 for the 3-day thin slice (see `docs/SPRINT_PLAN.md`
+§0.1), from the original bootstrap 25-ticker universe. Each row carries the 10-digit
+zero-padded CIK and the exact `us-gaap` XBRL tag that company uses for annual revenue —
+checked by hand against the SEC CompanyConcept API (§0.2). Track A ingestion and the
+Day-2 golden set both key off this mapping; a wrong tag silently yields empty facts for
+that company. The system ingests only these companies' filings; the golden eval set is
 written against them.
 
-```
-AAPL, MSFT, NVDA, GOOGL, AMZN, META, AVGO, ORCL, CRM, ADBE,
-AMD, INTC, CSCO, QCOM, TXN, IBM, NOW, INTU, MU, AMAT,
-ADI, LRCX, KLAC, PANW, SNPS
-```
+| Ticker | CIK (10-digit) | Revenue XBRL tag (`us-gaap:`) |
+|---|---|---|
+| AAPL | `0000320193` | `Revenues` |
+| MSFT | `0000789019` | `Revenues` |
+| NVDA | `0001045810` | `Revenues` |
+| GOOGL | `0001652044` | `RevenueFromContractWithCustomerExcludingAssessedTax` |
+| META | `0001326801` | `RevenueFromContractWithCustomerExcludingAssessedTax` |
 
-_Recorded: 2026-07-06._
+_Pinned: 2026-07-08 (narrowed from the bootstrap 25-ticker universe; revenue tags
+hand-checked via the SEC CompanyConcept API)._

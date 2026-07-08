@@ -1,0 +1,6 @@
+# .worktreeinclude — files a fresh `claude -w` worktree must receive even though git
+# ignores them. A worktree is a clean checkout, so gitignored files like .env are NOT
+# copied in; list them here (.gitignore syntax) so each worktree gets a working env.
+# See docs/SPRINT_PLAN.md §0.3.
+.env
+.env.local
