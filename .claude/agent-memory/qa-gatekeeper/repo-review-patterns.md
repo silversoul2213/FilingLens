@@ -131,6 +131,30 @@ ref==refs/heads/main)`), NOT `needs: changes` — correct (dispatch has no diff 
   Makefile-only breakage (the api job runs `make lint`/`make typecheck`) could merge with CI not
   running. Accepted path-filtering trade-off. (Node 20-deprecation warning on paths-filter@v3 is
   cosmetic.)
+- **PHASE 0 EXIT GATE (verified clean at HEAD f067669, whole-phase diff 2358038..HEAD):**
+  Local gate green — lint ✓, typecheck ✓ (both mypy runs), `make test-fast` 29 passed/1
+  deselected 0.09s, `make test` 29 passed + 1 integration-skipped, cov 97.50% ≥ fail_under=85
+  (enforced: "Required test coverage of 85.0% reached"). CI run 28887917645 on exact HEAD =
+  success (changes/web/e2e-mocked/api real steps, e2e-live main-only-SKIPPED). Two live
+  inversion probes (edit→run→`git checkout` restore, tree left clean): inverting the /health
+  degraded→ok classification turned test_health_endpoint[False] RED; adding a default to
+  `database_url` turned test_settings_fail_fast RED — both are genuine guards, not tautologies.
+  COVERAGE-DELTA EXPLAINED (97.5 local vs 98.5 CI): unit-only misses exactly deps.py:23 +
+  db.py:31 (real dependency-wiring lines only a live request through the lifespan hits) +
+  middleware.py 29-30 (non-http ASGI branch); NONE is core health logic. main.py lifespan is
+  100% locally (covered by test_lifespan_builds_and_disposes_engine, a unit test). eef20ab
+  ("trigger api job on Makefile changes") is a GOOD-FAITH fix acting on my earlier
+  path-filter-blind-spot flag — no masking added. `make gate` = lint+typecheck+test+eval
+  (eval is the permitted Phase-0 stub). Web QueryClient retry:false in BOTH prod
+  (providers.tsx:12) and tests (utils.tsx:9) → unit tests faithfully mirror prod badge.
+  RESIDUAL (non-blocking, human-accepted): the full browser→API→DB single request is proven
+  ONLY by the committed-but-NEVER-EXECUTED @live Playwright smoke (health.live.spec.ts; runs
+  only on push:main / `make e2e-live`, PR #1 unmerged). Each leg IS independently tested
+  offline (integration test = real API→DB vs pgvector, green in CI; CORS units = web→API HTTP
+  layer). Before calling the skeleton "walked," a human should run `make e2e-live` once.
+  P2: `make api-types` is still an echo stub at phase end; its inline "lands in Phase 0 task 5"
+  comment is now stale (task 5 shipped CORS/e2e without it). Not in gate, hand-authored zod
+  HealthSchema is a legit runtime boundary regardless.
 - **`.claude/agent-memory/` is now TRACKED** (un-ignored in `b529dbd`; the earlier ignore
   `8a47a86` was reversed on purpose). This dir and the rest of `.claude/` (agents, commands,
   hooks, rules, settings.json) are shared team config committed to the repo, so teammates/CI
