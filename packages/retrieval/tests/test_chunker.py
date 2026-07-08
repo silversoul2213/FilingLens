@@ -10,12 +10,14 @@ copied from the implementation).
 
 from __future__ import annotations
 
+from itertools import pairwise
+
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
-from retrieval.chunker import chunk_section, whitespace_token_spans
 
 from common.retrieval_types import Chunk
+from retrieval.chunker import chunk_section, whitespace_token_spans
 
 # ASCII printable incl. space, so tokens and whitespace both occur.
 TEXT = st.text(st.characters(min_codepoint=32, max_codepoint=126), max_size=200)
@@ -77,7 +79,7 @@ def test_every_token_is_covered_with_no_gaps(text: str) -> None:
         return
     assert chunks[0].char_start == spans[0][0]
     assert chunks[-1].char_end == spans[-1][1]
-    for prev, cur in zip(chunks, chunks[1:], strict=True):
+    for prev, cur in pairwise(chunks):
         assert cur.char_start <= prev.char_end  # contiguous or overlapping
 
 
