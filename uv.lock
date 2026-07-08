@@ -1169,6 +1169,12 @@ wheels = [
 name = "retrieval"
 version = "0.1.0"
 source = { editable = "packages/retrieval" }
+dependencies = [
+    { name = "common" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "common", editable = "packages/common" }]
 
 [[package]]
 name = "ruff"
