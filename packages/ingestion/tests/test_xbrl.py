@@ -10,13 +10,13 @@ single filing's three comparative years stay distinct.
 
 from __future__ import annotations
 
+import json
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
-from ingestion.xbrl import ParsedFact, parse_company_facts
-
 from ingestion.universe import company_for
+from ingestion.xbrl import ParsedFact, parse_company_facts
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -146,3 +146,23 @@ def test_no_duplicate_facts_per_accession_and_period() -> None:
     keys = [(f.accession_number, f.tag, f.unit, f.end_date) for f in facts]
 
     assert len(keys) == len(set(keys))
+
+
+def test_duplicate_source_facts_are_collapsed() -> None:
+    # companyfacts occasionally lists the identical fact twice; keep exactly one.
+    fact = {
+        "start": "2022-09-25",
+        "end": "2023-09-30",
+        "val": 383285000000,
+        "accn": "0000320193-23-000106",
+        "fy": 2023,
+        "fp": "FY",
+        "form": "10-K",
+    }
+    companyfacts = json.dumps(
+        {"facts": {"us-gaap": {"Revenues": {"units": {"USD": [fact, dict(fact)]}}}}}
+    )
+
+    parsed = parse_company_facts(company_for("NVDA"), companyfacts)
+
+    assert len(parsed) == 1
