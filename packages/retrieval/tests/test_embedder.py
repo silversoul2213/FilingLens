@@ -14,9 +14,10 @@ import os
 import subprocess
 import sys
 
-from retrieval.embedder import FakeEmbedder
+import pytest
 
 from common.retrieval_types import Embedder
+from retrieval.embedder import FakeEmbedder
 
 
 def _cosine(a: list[float], b: list[float]) -> float:
@@ -104,3 +105,10 @@ def test_embed_documents_matches_embed_query_for_same_text() -> None:
     emb = FakeEmbedder(dimension=32)
     text = "operating income increased"
     assert emb.embed_documents([text])[0] == emb.embed_query(text)
+
+
+def test_nonpositive_dimension_raises() -> None:
+    with pytest.raises(ValueError):
+        FakeEmbedder(dimension=0)
+    with pytest.raises(ValueError):
+        FakeEmbedder(dimension=-4)
