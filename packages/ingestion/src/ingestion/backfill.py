@@ -2,8 +2,11 @@
 
 ``python -m ingestion.backfill --all`` (or ``--ticker AAPL``). All sec.gov traffic
 goes through the rate-limited ``EdgarClient`` (a real User-Agent is required — the
-run refuses to start while it's still the placeholder). Submissions + XBRL facts
-are parsed and persisted idempotently, so re-running is safe.
+run refuses to start while it's still the placeholder). Per company: submissions +
+XBRL facts are parsed and persisted, then each 10-K's HTML is fetched and its
+sections parsed and persisted. Everything is idempotent (ON CONFLICT DO NOTHING),
+so re-running is safe; a section-parse failure on one filing is logged and skipped
+(thin scope — spot-check, don't chase accuracy).
 
 ``_amain`` / ``main`` are thin live glue (construct the real client + engine) over
 the tested orchestration in ``backfill`` / ``fetch_and_parse_company``; they are
@@ -19,6 +22,7 @@ from collections.abc import Sequence
 from typing import Protocol
 
 import httpx
+import structlog
 from sqlalchemy.ext.asyncio import (
     AsyncSession,
     async_sessionmaker,
@@ -27,12 +31,19 @@ from sqlalchemy.ext.asyncio import (
 
 from common.config import get_settings
 from ingestion.client import EdgarClient, FileCache
-from ingestion.persistence import persist_facts, persist_filings
+from ingestion.parser import parse_sections
+from ingestion.persistence import (
+    filing_ids_by_accession,
+    persist_facts,
+    persist_filings,
+    persist_sections,
+)
 from ingestion.submissions import ParsedFiling, discover_filings
 from ingestion.universe import SPRINT_UNIVERSE, Company, company_for
 from ingestion.xbrl import ParsedFact, parse_company_facts
 
 _UA_PLACEHOLDER_MARKER = "set EDGAR_USER_AGENT"
+_log = structlog.get_logger(__name__)
 
 
 class TextFetcher(Protocol):
@@ -66,6 +77,30 @@ async def fetch_and_parse_company(
     return filings, facts
 
 
+async def _load_sections(
+    fetcher: TextFetcher, session: AsyncSession, filings: Sequence[ParsedFiling]
+) -> int:
+    """Fetch each filing's HTML, parse its sections, and persist them."""
+    ids = await filing_ids_by_accession(session, [f.accession_number for f in filings])
+    total = 0
+    for filing in filings:
+        filing_id = ids.get(filing.accession_number)
+        if filing_id is None:
+            continue
+        try:
+            html = await fetcher.get_text(filing.primary_doc_url)
+            sections = parse_sections(html)
+        except (ValueError, KeyError) as exc:  # parse failed / doc missing
+            _log.warning(
+                "section_parse_failed",
+                accession=filing.accession_number,
+                error=str(exc),
+            )
+            continue
+        total += await persist_sections(session, filing_id, sections)
+    return total
+
+
 async def backfill(
     fetcher: TextFetcher,
     session: AsyncSession,
@@ -73,9 +108,9 @@ async def backfill(
     *,
     api_base_url: str,
     archives_base_url: str,
-) -> dict[str, tuple[int, int]]:
-    """Fetch, parse, and persist each company; return (filings, facts) inserted."""
-    results: dict[str, tuple[int, int]] = {}
+) -> dict[str, tuple[int, int, int]]:
+    """Fetch/parse/persist each company; return (filings, facts, sections) counts."""
+    results: dict[str, tuple[int, int, int]] = {}
     for company in companies:
         filings, facts = await fetch_and_parse_company(
             fetcher,
@@ -85,8 +120,9 @@ async def backfill(
         )
         n_filings = await persist_filings(session, filings)
         n_facts = await persist_facts(session, facts)
+        n_sections = await _load_sections(fetcher, session, filings)
         await session.commit()
-        results[company.ticker] = (n_filings, n_facts)
+        results[company.ticker] = (n_filings, n_facts, n_sections)
     return results
 
 
@@ -141,8 +177,10 @@ async def _amain(argv: Sequence[str]) -> None:
     finally:
         await engine.dispose()
 
-    for ticker, (n_filings, n_facts) in results.items():
-        print(f"{ticker}: +{n_filings} filings, +{n_facts} facts")
+    for ticker, (n_filings, n_facts, n_sections) in results.items():
+        print(
+            f"{ticker}: +{n_filings} filings, +{n_facts} facts, +{n_sections} sections"
+        )
 
 
 def main() -> None:

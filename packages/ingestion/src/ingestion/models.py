@@ -55,6 +55,10 @@ class Section(Base):
     """A canonical section of a filing; spans index into normalized filing text."""
 
     __tablename__ = "sections"
+    __table_args__ = (
+        # One row per (filing, section_key) so a re-parse/backfill is idempotent.
+        UniqueConstraint("filing_id", "section_key", name="uq_sections_filing_key"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     filing_id: Mapped[int] = mapped_column(ForeignKey("filings.id"))

@@ -20,8 +20,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ingestion.models import Fact, Filing
 from ingestion.persistence import (
     _reject_in_batch_collisions,
+    filing_ids_by_accession,
     persist_facts,
     persist_filings,
+    persist_sections,
 )
 from ingestion.submissions import ParsedFiling
 from ingestion.xbrl import ParsedFact
@@ -86,6 +88,8 @@ async def test_persist_filings_is_idempotent(db_session: AsyncSession) -> None:
 async def test_persist_empty_sequences_are_noops(db_session: AsyncSession) -> None:
     assert await persist_facts(db_session, []) == 0
     assert await persist_filings(db_session, []) == 0
+    assert await persist_sections(db_session, 1, []) == 0
+    assert await filing_ids_by_accession(db_session, []) == {}
 
 
 def test_persist_facts_rejects_in_batch_collision() -> None:

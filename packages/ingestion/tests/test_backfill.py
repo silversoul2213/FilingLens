@@ -25,7 +25,7 @@ from ingestion.backfill import (
     require_real_user_agent,
     submissions_url,
 )
-from ingestion.models import Filing
+from ingestion.models import Filing, Section
 from ingestion.universe import SPRINT_UNIVERSE, company_for
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -45,6 +45,15 @@ class FakeEdgarClient:
         return self._responses[url]
 
 
+# The FY2023 10-K's primary-doc URL (built by discover_filings from the universe
+# CIK + fixture accession). The FY2024 10-K's URL is deliberately absent from the
+# fake, so section-loading for it hits the log-and-continue path.
+_FY2023_DOC_URL = (
+    "https://www.sec.gov/Archives/edgar/data/320193/"
+    "000032019323000106/aapl-20230930.htm"
+)
+
+
 def _aapl_client() -> FakeEdgarClient:
     aapl = company_for("AAPL")
     return FakeEdgarClient(
@@ -55,6 +64,7 @@ def _aapl_client() -> FakeEdgarClient:
             companyfacts_url(API, aapl): (
                 FIXTURES / "companyfacts_aapl.json"
             ).read_text(),
+            _FY2023_DOC_URL: (FIXTURES / "aapl_10k_2023_excerpt.htm").read_text(),
         }
     )
 
@@ -123,14 +133,21 @@ async def test_backfill_persists_and_is_idempotent(db_session: AsyncSession) -> 
         client, db_session, aapl, api_base_url=API, archives_base_url=ARCHIVES
     )
 
-    first_filings, first_facts = first["AAPL"]
-    second_filings, second_facts = second["AAPL"]
+    first_filings, first_facts, first_sections = first["AAPL"]
+    second_filings, second_facts, second_sections = second["AAPL"]
     assert first_filings == 2  # the two 10-Ks in the fixture
     assert first_facts > 0
-    assert second_filings == 0  # a re-run inserts nothing new
+    # Sections load only for the FY2023 10-K (its HTML is in the fake); the FY2024
+    # 10-K's doc URL is absent, exercising the log-and-continue path.
+    assert first_sections > 0
+    # A re-run inserts nothing new (idempotent across filings, facts, and sections).
+    assert second_filings == 0
     assert second_facts == 0
+    assert second_sections == 0
 
     filing_count = await db_session.scalar(
         select(func.count()).select_from(Filing).where(Filing.ticker == "AAPL")
     )
     assert filing_count == 2
+    section_count = await db_session.scalar(select(func.count()).select_from(Section))
+    assert section_count == first_sections

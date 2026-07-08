@@ -1,8 +1,8 @@
 """Persist parsed rows to Postgres, idempotently.
 
 Bulk ``INSERT ... ON CONFLICT DO NOTHING`` keyed on each table's unique
-constraint, so a re-run of the backfill adds no duplicate rows. Each function
-returns the number of rows actually inserted (conflicts are skipped, not counted).
+constraint, so a re-run of the backfill adds no duplicate rows. Each insert
+returns the number of rows actually written (conflicts are skipped, not counted).
 Track A owns all DB writes today; these are the only writers.
 """
 
@@ -11,12 +11,13 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any, cast
 
-from sqlalchemy import CursorResult
+from sqlalchemy import CursorResult, select
 from sqlalchemy.dialects.postgresql import Insert
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ingestion.models import Fact, Filing
+from ingestion.models import Fact, Filing, Section
+from ingestion.parser import ParsedSection
 from ingestion.submissions import ParsedFiling
 from ingestion.xbrl import ParsedFact
 
@@ -121,3 +122,41 @@ async def persist_facts(session: AsyncSession, facts: Sequence[ParsedFact]) -> i
         .on_conflict_do_nothing(constraint="uq_facts_accession_concept_period")
     )
     return await _execute_insert(session, stmt)
+
+
+async def persist_sections(
+    session: AsyncSession, filing_id: int, sections: Sequence[ParsedSection]
+) -> int:
+    """Insert a filing's sections, skipping any (filing_id, section_key) present."""
+    if not sections:
+        return 0
+    rows = [
+        {
+            "filing_id": filing_id,
+            "section_key": s.section_key,
+            "title": s.title,
+            "char_start": s.char_start,
+            "char_end": s.char_end,
+            "text": s.text,
+        }
+        for s in sections
+    ]
+    stmt = (
+        pg_insert(Section)
+        .values(rows)
+        .on_conflict_do_nothing(constraint="uq_sections_filing_key")
+    )
+    return await _execute_insert(session, stmt)
+
+
+async def filing_ids_by_accession(
+    session: AsyncSession, accessions: Sequence[str]
+) -> dict[str, int]:
+    """Map accession_number → filings.id for the accessions that are present."""
+    if not accessions:
+        return {}
+    stmt = select(Filing.accession_number, Filing.id).where(
+        Filing.accession_number.in_(accessions)
+    )
+    rows = (await session.execute(stmt)).tuples().all()
+    return dict(rows)
