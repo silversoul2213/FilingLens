@@ -13,9 +13,11 @@ from the module under test (anti-gaming rule).
 
 from __future__ import annotations
 
+import json
 from dataclasses import FrozenInstanceError, fields
 
 import pytest
+
 from common.retrieval_types import (
     Chunk,
     Embedder,
@@ -25,22 +27,34 @@ from common.retrieval_types import (
     SearchFilters,
 )
 
-# One fixture chunk in Track B's exact wire shape (CONTRACT_DAY1.md §5). If the
-# dataclass drifts from this, Track B's committed fixtures stop loading.
-FIXTURE_CHUNK = {
-    "chunk_id": "c0001",
-    "filing_accession": "0000320193-23-000106",
-    "ticker": "AAPL",
-    "cik": "0000320193",
-    "form_type": "10-K",
-    "fiscal_year": 2023,
-    "section_key": "item_7",
-    "chunk_index": 0,
-    "text": "Net sales increased ...",
-    "char_start": 0,
-    "char_end": 512,
-    "token_count": 118,
-}
+# The verbatim fixture wire line from CONTRACT_DAY1.md §5 (one JSONL row). Kept
+# byte-for-byte so a doc/code drift in the wire shape is caught here. NOTE: §5
+# writes the CIK non-padded ("320193"); PROJECT_FACTS uses 10-digit zero-padded
+# ("0000320193"). The field is `str` either way, so this test asserts the value
+# round-trips rather than pinning a padding — the padding convention is flagged
+# for the humans to settle, not frozen by this test.
+FIXTURE_CHUNK_LINE = (
+    '{"chunk_id":"c0001","filing_accession":"0000320193-23-000106",'
+    '"ticker":"AAPL","cik":"320193","form_type":"10-K","fiscal_year":2023,'
+    '"section_key":"item_7","chunk_index":0,"text":"Net sales increased ...",'
+    '"char_start":0,"char_end":512,"token_count":118}'
+)
+
+# A typed sample for the structural tests (explicit kwargs so mypy checks it).
+SAMPLE_CHUNK = Chunk(
+    chunk_id="c0001",
+    filing_accession="0000320193-23-000106",
+    ticker="AAPL",
+    cik="0000320193",
+    form_type="10-K",
+    fiscal_year=2023,
+    section_key="item_7",
+    chunk_index=0,
+    text="Net sales increased ...",
+    char_start=0,
+    char_end=512,
+    token_count=118,
+)
 
 
 def test_chunk_field_names_and_order_are_frozen() -> None:
@@ -68,7 +82,7 @@ def test_retrieved_chunk_field_names_and_defaults() -> None:
         "lexical_rank",
     ]
 
-    rc = RetrievedChunk(chunk=Chunk(**FIXTURE_CHUNK), score=1.5)
+    rc = RetrievedChunk(chunk=SAMPLE_CHUNK, score=1.5)
 
     # Per-signal ranks are optional; absence means "not surfaced by that leg".
     assert rc.dense_rank is None
@@ -82,8 +96,10 @@ def test_search_filters_default_to_no_filter() -> None:
         "fiscal_year",
         "section_key",
     ]
-    # All-None means "search everything".
+
     empty = SearchFilters()
+
+    # All-None means "search everything".
     assert (
         empty.ticker,
         empty.form_type,
@@ -92,21 +108,28 @@ def test_search_filters_default_to_no_filter() -> None:
     ) == (None, None, None, None)
 
 
-def test_chunk_accepts_track_b_fixture_shape() -> None:
-    # The §5 fixture wire shape must construct a valid Chunk unchanged.
-    chunk = Chunk(**FIXTURE_CHUNK)
+def test_chunk_accepts_fixture_wire_shape_from_contract_section_5() -> None:
+    data = json.loads(FIXTURE_CHUNK_LINE)
 
+    chunk = Chunk(**data)
+
+    # The §5 field set constructs a Chunk unchanged; values round-trip (the CIK
+    # carries through as the raw string, padding not asserted — see note above).
+    assert chunk.chunk_id == "c0001"
     assert chunk.filing_accession == "0000320193-23-000106"
-    assert chunk.cik == "0000320193"  # 10-digit zero-padded, kept as str
+    assert chunk.cik == data["cik"]
     assert chunk.fiscal_year == 2023
+    assert chunk.token_count == 118
 
 
 def test_chunk_is_immutable() -> None:
-    chunk = Chunk(**FIXTURE_CHUNK)
-
-    # frozen=True: a chunk is a value, never mutated after ingestion.
+    # frozen=True: a chunk is a value, never mutated after ingestion. Assign via
+    # setattr through a variable name so the *runtime* guard is exercised — a
+    # literal ``chunk.text = ...`` is caught statically by mypy (read-only)
+    # instead of reaching the runtime FrozenInstanceError this asserts.
+    field_name = "text"
     with pytest.raises(FrozenInstanceError):
-        chunk.text = "tampered"  # type: ignore[misc]
+        setattr(SAMPLE_CHUNK, field_name, "tampered")
 
 
 class _FakeEmbedder:
