@@ -8,8 +8,10 @@ found where the item ordinal first resets (the TOC's last item → the body's It
 1); a filing with no TOC has no reset and every header is a body header (the
 "header-regex fallback").
 
-``char_start`` / ``char_end`` index into the FILING's normalized text — the same
-origin Track B's ``Chunk`` offsets use — and ``text`` is exactly that slice.
+``char_start`` / ``char_end`` index into the FILING's normalized text (matching
+the ``sections`` table spans, CONTRACT §3), and ``text`` is exactly that slice.
+NB: Track B's ``Chunk`` offsets are *section*-relative (CONTRACT §2) — a different
+origin the chunker rebases to when it splits a section; these are not the same.
 """
 
 from __future__ import annotations

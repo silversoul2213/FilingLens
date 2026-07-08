@@ -12,6 +12,7 @@ import functools
 from pathlib import Path
 
 import pytest
+
 from ingestion.parser import (
     ParsedSection,
     _body_item_starts,
@@ -44,6 +45,15 @@ def test_parse_sections_finds_key_items_in_order() -> None:
         < keys.index("item_7a")
         < keys.index("item_8")
     )
+
+
+def test_section_keys_are_unique_and_count_is_sane() -> None:
+    # If the TOC weren't skipped, each item would appear twice (TOC one-liner +
+    # body), so section_keys would collide — this catches that regression, and a
+    # sane count rules out swallowing the whole doc into one section.
+    keys = [s.section_key for s in _sections()]
+    assert len(keys) == len(set(keys))
+    assert 8 <= len(keys) <= 16  # a 10-K has ~a dozen items; not 1, not 30
 
 
 def test_sections_are_contiguous_and_non_overlapping() -> None:
