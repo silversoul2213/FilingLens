@@ -46,3 +46,6 @@ test-results/
 .claude/worktrees/
 # NOTE: .claude/agent-memory/ is intentionally TRACKED (shared review knowledge),
 # not ignored — the durable lessons are also promoted to docs/ENVIRONMENT.md.
+
+# EDGAR on-disk response cache (EdgarClient FileCache)
+.edgar_cache/
