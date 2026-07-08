@@ -19,6 +19,7 @@ import respx
 from hypothesis import given
 from hypothesis import settings as hyp_settings
 from hypothesis import strategies as st
+
 from ingestion.client import EdgarClient, FileCache, RateLimiter
 
 _UA = "FilingLens test suite@example.com"
@@ -84,7 +85,6 @@ def _make_client(
 )
 def test_rate_limiter_never_exceeds_10_rps(n: int, gaps: list[float]) -> None:
     rps = 10
-    interval = 1.0 / rps
     clock = FakeClock()
     limiter = RateLimiter(rps, clock=clock.time, sleep=clock.sleep)
 
@@ -95,28 +95,33 @@ def test_rate_limiter_never_exceeds_10_rps(n: int, gaps: list[float]) -> None:
         _run(limiter.acquire())
         grants.append(clock.time())
 
-    # Core invariant: consecutive grants are spaced >= 1/rps apart ...
-    for earlier, later in zip(grants, grants[1:], strict=False):
-        assert later - earlier >= interval - 1e-9
-    # ... which implies no 1-second window ever holds more than `rps` grants.
+    # The invariant SEC enforces: no rolling 1-second window holds more than rps
+    # request starts. (Checked at every grant, which is a valid window start.)
     for start in grants:
         in_window = sum(1 for t in grants if start <= t < start + 1.0)
         assert in_window <= rps
 
 
-def test_rate_limiter_throttles_a_burst() -> None:
+def test_rate_limiter_admits_a_full_second_burst_then_waits() -> None:
+    rps = 10
     clock = FakeClock()
-    limiter = RateLimiter(10, clock=clock.time, sleep=clock.sleep)
+    limiter = RateLimiter(rps, clock=clock.time, sleep=clock.sleep)
 
     grants = []
-    for _ in range(11):
+    for _ in range(rps + 1):
         _run(limiter.acquire())
         grants.append(clock.time())
 
-    # First is free; the next 10 back-to-back requests are each made to wait.
-    assert clock.sleep_calls == 10
-    # The 11th request cannot start until after the first full second.
-    assert grants[-1] >= 1.0 - 1e-9
+    # Token-bucket semantics: a full second's worth (rps) is admitted at once;
+    # only the (rps+1)-th must wait for the window to roll over.
+    assert grants[:rps] == [0.0] * rps
+    assert clock.sleep_calls == 1
+    assert grants[rps] >= 1.0 - 1e-9
+
+
+def test_rate_limiter_rejects_nonpositive_rps() -> None:
+    with pytest.raises(ValueError):
+        RateLimiter(0)
 
 
 def test_rate_limiter_does_not_throttle_a_slow_caller() -> None:
