@@ -18,12 +18,20 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 .mypy_cache/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
 
 # --- Node / Next.js ---
 node_modules/
 .next/
 dist/
 coverage/
+# TS incremental build cache (regenerated every build).
+*.tsbuildinfo
+# NOTE: apps/web/next-env.d.ts IS committed (fixed boilerplate) so a fresh-clone
+# `tsc --noEmit` / CI typecheck works without first running `next build`.
 
 # --- Playwright / test artifacts ---
 playwright-report/
@@ -34,3 +42,5 @@ test-results/
 
 # --- Local Claude Code overrides (never shared) ---
 .claude/settings.local.json
+# NOTE: .claude/agent-memory/ is intentionally TRACKED (shared review knowledge),
+# not ignored — the durable lessons are also promoted to docs/ENVIRONMENT.md.

@@ -1,0 +1,5 @@
+# pnpm workspace — lists ONLY apps/web (never apps/*), mirroring the uv
+# workspace's explicit-member stance so the Python apps/api is never globbed in
+# as a JS package. The Python side lives in the uv workspace (see pyproject.toml).
+packages:
+  - "apps/web"

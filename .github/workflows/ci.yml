@@ -1,0 +1,209 @@
+name: CI
+
+# Path-filtered api/web jobs (lint -> typecheck -> tests -> coverage) run on every PR;
+# the offline mocked e2e runs on PRs too. The single @live browser smoke (real stack:
+# web -> API -> DB) runs only on `main` (or a manual dispatch), matching Phase 0's plan.
+#
+# This is also the first real "green on a clean machine" check: a COLD `uv sync` /
+# `pnpm install` on a fresh runner, and integration tests against a real pgvector
+# service container.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Cancel superseded PR runs; let each `main` run finish (so its @live smoke always runs).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+  # dorny/paths-filter reads the PR's changed-files list via the API on
+  # pull_request events; without this it fails "Resource not accessible by integration".
+  pull-requests: read
+
+jobs:
+  # Which parts of the monorepo changed — so PRs only pay for the relevant jobs.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      api: ${{ steps.filter.outputs.api }}
+      web: ${{ steps.filter.outputs.web }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            api:
+              - 'apps/api/**'
+              - 'packages/**'
+              - 'pyproject.toml'
+              - 'uv.lock'
+              # The api job runs `make lint` / `make typecheck`, so a Makefile-only
+              # change must still trigger it (else a breakage could merge unseen).
+              - 'Makefile'
+              - '.github/workflows/ci.yml'
+            web:
+              - 'apps/web/**'
+              - 'package.json'
+              - 'pnpm-lock.yaml'
+              - 'pnpm-workspace.yaml'
+              - '.github/workflows/ci.yml'
+
+  # Python: lint -> typecheck -> unit + integration tests (real DB) -> coverage artifact.
+  api:
+    needs: changes
+    if: ${{ needs.changes.outputs.api == 'true' }}
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: filinglens
+          POSTGRES_PASSWORD: filinglens
+          POSTGRES_DB: filinglens
+        ports:
+          - 5432:5432
+        # Full health options: the job only starts once Postgres is actually READY.
+        # The integration test asserts db=="up" (a total endpoint) — a half-initialized
+        # DB would make it FAIL, not skip, so gating on readiness is mandatory.
+        options: >-
+          --health-cmd "pg_isready -U filinglens -d filinglens"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+          --health-start-period 10s
+    env:
+      # Job runs on the host; the service is published, so connect via localhost.
+      DATABASE_URL: postgresql+asyncpg://filinglens:filinglens@localhost:5432/filinglens
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - name: Install Python
+        run: uv python install 3.12
+      - name: Sync (cold, from the committed lock)
+        # --locked fails fast if uv.lock has drifted from pyproject rather than silently
+        # re-resolving — CI must run exactly the pinned versions.
+        run: uv sync --all-packages --all-groups --locked
+      - name: Lint
+        run: make lint
+      - name: Typecheck
+        run: make typecheck
+      - name: Test (unit + integration) with coverage
+        run: uv run pytest --cov --cov-report=xml --cov-report=term-missing
+      - name: Upload coverage
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: api-coverage
+          path: coverage.xml
+          if-no-files-found: error
+
+  # Web: lint -> typecheck -> Vitest (offline, MSW). Coverage artifact lands in Phase 6.
+  web:
+    needs: changes
+    if: ${{ needs.changes.outputs.web == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # action-setup before setup-node: setup-node's `cache: pnpm` needs pnpm on PATH.
+      # No version input -> honors `packageManager: pnpm@...` in package.json.
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter web lint
+      - run: pnpm --filter web typecheck
+      - run: pnpm --filter web test
+
+  # Offline mocked Playwright suite (page.route stubs the API) — safe on every PR.
+  e2e-mocked:
+    needs: changes
+    if: ${{ needs.changes.outputs.web == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Cache Playwright browsers
+        id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          # Keyed on the lockfile so a Playwright bump busts the cache (a stale browser
+          # build would mismatch the driver).
+          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - name: Install Playwright browser + OS deps
+        if: ${{ steps.pw-cache.outputs.cache-hit != 'true' }}
+        run: pnpm --filter web exec playwright install --with-deps chromium
+      - name: Install Playwright OS deps (browser cached)
+        # apt libs live outside the cached browser dir, so install them even on a hit.
+        if: ${{ steps.pw-cache.outputs.cache-hit == 'true' }}
+        run: pnpm --filter web exec playwright install-deps chromium
+      - run: pnpm --filter web e2e
+
+  # The single @live smoke: real browser -> API (uvicorn) -> Postgres. Needs BOTH
+  # toolchains + a browser + a DB. Event-gated (main push or manual dispatch), NOT
+  # path-filtered: dispatch has no diff base, so it must not depend on `changes`.
+  e2e-live:
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: filinglens
+          POSTGRES_PASSWORD: filinglens
+          POSTGRES_DB: filinglens
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U filinglens -d filinglens"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+          --health-start-period 10s
+    env:
+      DATABASE_URL: postgresql+asyncpg://filinglens:filinglens@localhost:5432/filinglens
+      NEXT_PUBLIC_API_BASE_URL: http://localhost:8000
+      E2E_LIVE: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - run: uv python install 3.12
+      - run: uv sync --all-packages --all-groups --locked
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Cache Playwright browsers
+        id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - if: ${{ steps.pw-cache.outputs.cache-hit != 'true' }}
+        run: pnpm --filter web exec playwright install --with-deps chromium
+      - if: ${{ steps.pw-cache.outputs.cache-hit == 'true' }}
+        run: pnpm --filter web exec playwright install-deps chromium
+      # Playwright boots uvicorn (--no-sync) + next dev itself, waits for both, then
+      # runs the one @live spec. The service DB is already healthy (gated above).
+      - run: pnpm --filter web e2e:live

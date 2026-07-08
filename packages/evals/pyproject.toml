@@ -1,0 +1,10 @@
+[project]
+name = "evals"
+version = "0.1.0"
+description = "FilingLens metrics, eval runner, golden dataset (frozen)."
+requires-python = ">=3.12"
+dependencies = []
+
+[build-system]
+requires = ["uv_build>=0.11,<0.12"]
+build-backend = "uv_build"

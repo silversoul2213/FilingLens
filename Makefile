@@ -1,0 +1,109 @@
+# FilingLens — task runner. Every target promised in CLAUDE.md is present.
+# Phase 0 task 1 implements the Python side; web / docker / CI / eval targets
+# are honest, clearly-labelled stubs replaced in later Phase 0 tasks.
+
+.PHONY: setup dev test-fast test test-api test-web e2e e2e-live lint typecheck \
+        eval eval-full gate api-types record-cassettes
+
+setup:
+	uv python install 3.12
+	uv sync --all-packages --all-groups
+	uv run pre-commit install
+	@if [ -f apps/web/package.json ]; then \
+		corepack enable && pnpm install; \
+	else \
+		echo "⏳ pnpm/web workspace lands in Phase 0 task 2 — skipping pnpm install"; \
+	fi
+
+# Brings up local infra (Postgres/pgvector) + the web dev server. The API
+# (uvicorn) is not runnable yet — it lands in a later Phase 0 task; this target
+# says so rather than pretending. Docker runs via Colima here (see
+# docs/ENVIRONMENT.md, incl. the DNS gotcha) — `docker info` is the readiness gate.
+dev:
+	@docker info >/dev/null 2>&1 || { echo "❌ Docker unreachable — is Colima running? Try: colima start  (see docs/ENVIRONMENT.md)"; exit 1; }
+	docker compose up -d db
+	@echo "ℹ️  Postgres (pgvector) is starting on localhost:$${POSTGRES_PORT:-5432} (check: docker compose ps)."
+	@echo "ℹ️  The API (uvicorn) is not runnable yet — it lands in a later Phase 0 task. 'make dev' brings up infra + web only."
+	pnpm --filter web dev
+
+test-fast:
+	uv run pytest -m "not integration"
+
+test:
+	uv run pytest --cov
+
+# Honest stub until apps/api has tests, then real pytest. The find patterns mirror
+# pytest's DEFAULT python_files (test_*.py / *_test.py); if pyproject ever overrides
+# python_files, update these to match. Once tests exist we tolerate ONLY exit 5
+# ("nothing collected" — e.g. every api test is integration-marked and deselected);
+# failures (1) and collection/usage errors (2) are never masked.
+test-api:
+	@if find apps/api \( -name 'test_*.py' -o -name '*_test.py' \) 2>/dev/null | grep -q .; then \
+		uv run pytest apps/api -m "not integration"; ec=$$?; \
+		[ $$ec -eq 0 ] || [ $$ec -eq 5 ] || exit $$ec; \
+	else \
+		echo "⏳ no apps/api tests yet — API tests land in Phase 0 task 4"; \
+	fi
+
+test-web:
+	pnpm --filter web test
+
+# Mocked-backend Playwright suite: offline (page.route), no API/DB. The single @live
+# smoke is deselected here (pnpm e2e runs --grep-invert @live). Preconditions: a prior
+# `make setup` (pnpm install) and a one-time `pnpm --filter web exec playwright install chromium`.
+e2e:
+	pnpm --filter web e2e
+
+# The single @live browser smoke against the REAL stack (web -> API -> DB). Brings up
+# Postgres and waits until it actually reports HEALTHY (not merely listening) before the
+# browser loads: the health badge fetches once with no retry, so a half-ready DB would
+# stick it on a non-"ok" state and fail the smoke. Playwright itself boots uvicorn +
+# next dev (E2E_LIVE=1). Docker runs via Colima here (see docs/ENVIRONMENT.md + DNS
+# gotcha). Preconditions as for `make e2e`, plus a reachable Docker.
+e2e-live:
+	@docker info >/dev/null 2>&1 || { echo "❌ Docker unreachable — is Colima running? Try: colima start  (see docs/ENVIRONMENT.md)"; exit 1; }
+	docker compose up -d db
+	@echo "⏳ waiting for Postgres to report healthy…"
+	@cid=$$(docker compose ps -q db); \
+	for _ in $$(seq 1 60); do \
+		[ "$$(docker inspect -f '{{.State.Health.Status}}' $$cid 2>/dev/null)" = "healthy" ] && break; \
+		sleep 1; \
+	done; \
+	[ "$$(docker inspect -f '{{.State.Health.Status}}' $$cid 2>/dev/null)" = "healthy" ] \
+		|| { echo "❌ Postgres did not become healthy within 60s (check: docker compose ps)"; exit 1; }
+	E2E_LIVE=1 \
+	DATABASE_URL=postgresql+asyncpg://$${POSTGRES_USER:-filinglens}:$${POSTGRES_PASSWORD:-filinglens}@localhost:$${POSTGRES_PORT:-5432}/$${POSTGRES_DB:-filinglens} \
+	NEXT_PUBLIC_API_BASE_URL=http://localhost:8000 \
+	pnpm --filter web e2e:live
+
+lint:
+	uv run ruff check .
+	uv run ruff format --check .
+
+# Source packages (strict) and their test suites are checked in separate mypy runs —
+# mypy refuses to mix -p PACKAGE with file paths in one invocation. The test dirs are
+# auto-discovered (every tests/ dir that actually holds a .py file, so .gitkeep-only
+# dirs are skipped) — a new package's tests can never silently escape strict checking.
+typecheck:
+	uv run mypy -p common -p ingestion -p retrieval -p agents -p evals -p api
+	@dirs=$$(for d in $$(find packages apps -type d -name tests); do \
+		find "$$d" -name '*.py' | grep -q . && printf '%s ' "$$d"; done); \
+	[ -z "$$dirs" ] || uv run mypy $$dirs
+
+eval:
+	@echo "stub: dev-subset eval — no golden dataset until Phase 3"
+
+eval-full:
+	@echo "stub: full live eval — no golden dataset until Phase 3 (and costs money; ask first)"
+
+gate:
+	$(MAKE) lint
+	$(MAKE) typecheck
+	$(MAKE) test
+	$(MAKE) eval
+
+api-types:
+	@echo "⏳ 'make api-types' (openapi-typescript) lands in Phase 0 task 5"
+
+record-cassettes:
+	@echo "stub: cassette recording lands with the first LLM/EDGAR calls (Phase 1+)"
