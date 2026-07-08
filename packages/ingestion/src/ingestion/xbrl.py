@@ -66,8 +66,12 @@ def parse_company_facts(company: Company, companyfacts_json: str) -> list[Parsed
                 if _is_annual_duration(fact):
                     fiscal_year_ends.add(fact["end"])
 
-    # Pass 2: emit annual durations + FY-end instants, deduped by natural key.
-    seen: set[tuple[str, str, str, str]] = set()
+    # Pass 2: emit annual durations + FY-end instants, deduped by the natural
+    # fact key. `start` is part of the key: a filing can report two facts sharing
+    # (accn, tag, unit, end) that differ only by period length (a discrete quarter
+    # vs a year-to-date period ending the same day), so without `start` one would
+    # be silently dropped if the annual band ever admitted such a pair.
+    seen: set[tuple[str, str, str, str | None, str]] = set()
     rows: list[ParsedFact] = []
     for tag, concept in concepts.items():
         for unit, facts in concept.get("units", {}).items():
@@ -76,7 +80,7 @@ def parse_company_facts(company: Company, companyfacts_json: str) -> list[Parsed
                     fact, fiscal_year_ends
                 ):
                     continue
-                key = (fact["accn"], tag, unit, fact["end"])
+                key = (fact["accn"], tag, unit, fact.get("start"), fact["end"])
                 if key in seen:
                     continue
                 seen.add(key)

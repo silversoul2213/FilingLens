@@ -103,15 +103,24 @@ def test_nvda_fy2024_fiscal_year_derived_from_january_period_end() -> None:
     assert fact.value == Decimal("60922000000")  # public NVDA FY24 revenue
 
 
-def test_excludes_quarterly_facts() -> None:
+def test_excludes_quarterly_and_interim_facts() -> None:
     facts = _facts_for("AAPL")
 
-    assert all(f.fiscal_period == "FY" for f in facts)
-    # A known AAPL Q2 revenue (~90-day period) must not survive the annual filter.
+    # Every DURATION fact kept must span a full fiscal year (~350-380 days); no
+    # quarterly (~90d) or interim/YTD (~180/270d) period survives. This is the
+    # load-bearing guard: widen or drop the annual band and a non-annual duration
+    # appears in the output, failing here. (Instants have no start → skipped.)
+    for fact in facts:
+        if fact.start_date is not None:
+            days = (fact.end_date - fact.start_date).days
+            assert 350 <= days <= 380, f"non-annual {days}d: {fact.tag} {fact.end_date}"
+
+    # And a discrete AAPL Q1 revenue value (90-day period ending 2023-12-30, not
+    # shadowed by any same-(accn,end) sibling) must be absent from the rows.
     revenue_values = {
         f.value for f in facts if f.tag == company_for("AAPL").revenue_tag
     }
-    assert Decimal("94836000000") not in revenue_values
+    assert Decimal("119575000000") not in revenue_values
 
 
 def test_instant_fact_keeps_fiscal_year_end_drops_quarter_end() -> None:
