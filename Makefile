@@ -112,7 +112,7 @@ record-cassettes:
 # (env.py imports ingestion.models.Base). Needs Postgres up (`make dev`).
 migrate:
 	@docker info >/dev/null 2>&1 || { echo "❌ Docker unreachable — is Colima running? Try: colima start  (see docs/ENVIRONMENT.md)"; exit 1; }
-	cd apps/api && uv run alembic upgrade head
+	uv run alembic -c apps/api/alembic.ini upgrade head
 
 # Ingest the pinned 5-company universe from live EDGAR into Postgres. Hits the
 # network through EdgarClient (rate-limited, real User-Agent) — set a real
