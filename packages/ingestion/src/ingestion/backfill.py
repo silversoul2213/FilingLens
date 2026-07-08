@@ -119,7 +119,7 @@ async def _amain(argv: Sequence[str]) -> None:
     require_real_user_agent(settings.edgar_user_agent)
     companies = companies_for_args(args)
 
-    engine = create_async_engine(settings.database_url)
+    engine = create_async_engine(settings.database_url, pool_pre_ping=True)
     cache = FileCache(settings.edgar_cache_dir)
     try:
         async with httpx.AsyncClient(timeout=30) as http:

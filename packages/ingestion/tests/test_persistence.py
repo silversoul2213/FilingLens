@@ -9,19 +9,22 @@ perturbed by any real backfill rows already present.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 
 import pytest
-from ingestion.persistence import persist_facts, persist_filings
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ingestion.models import Fact, Filing
+from ingestion.persistence import (
+    _reject_in_batch_collisions,
+    persist_facts,
+    persist_filings,
+)
 from ingestion.submissions import ParsedFiling
 from ingestion.xbrl import ParsedFact
-
-pytestmark = pytest.mark.integration
 
 _ACCN = "9999999999-99-999999"  # synthetic — cannot collide with real data
 
@@ -53,6 +56,7 @@ _FILING = ParsedFiling(
 )
 
 
+@pytest.mark.integration
 async def test_persist_facts_is_idempotent(db_session: AsyncSession) -> None:
     first = await persist_facts(db_session, [_FACT])
     second = await persist_facts(db_session, [_FACT])
@@ -65,6 +69,7 @@ async def test_persist_facts_is_idempotent(db_session: AsyncSession) -> None:
     assert count == 1
 
 
+@pytest.mark.integration
 async def test_persist_filings_is_idempotent(db_session: AsyncSession) -> None:
     first = await persist_filings(db_session, [_FILING])
     second = await persist_filings(db_session, [_FILING])
@@ -77,6 +82,18 @@ async def test_persist_filings_is_idempotent(db_session: AsyncSession) -> None:
     assert count == 1
 
 
+@pytest.mark.integration
 async def test_persist_empty_sequences_are_noops(db_session: AsyncSession) -> None:
     assert await persist_facts(db_session, []) == 0
     assert await persist_filings(db_session, []) == 0
+
+
+def test_persist_facts_rejects_in_batch_collision() -> None:
+    # Two facts that differ only by period (start/end) but share the DB unique
+    # tuple (accn, taxonomy, tag, fiscal_year, fiscal_period, unit): ON CONFLICT
+    # DO NOTHING would silently drop one, so persistence must reject the batch.
+    # Offline — the guard fires before any DB access.
+    clash = replace(_FACT, start_date=date(2098, 9, 27), end_date=date(2099, 9, 29))
+
+    with pytest.raises(ValueError, match="collide on the facts unique key"):
+        _reject_in_batch_collisions([_FACT, clash])

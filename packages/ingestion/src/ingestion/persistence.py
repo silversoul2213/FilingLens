@@ -20,6 +20,42 @@ from ingestion.models import Fact, Filing
 from ingestion.submissions import ParsedFiling
 from ingestion.xbrl import ParsedFact
 
+# The columns of the facts dedup UNIQUE constraint (uq_facts_accession_concept_period).
+_FactKey = tuple[str, str, str, int, str, str]
+
+
+def _fact_dedup_key(fact: ParsedFact) -> _FactKey:
+    return (
+        fact.accession_number,
+        fact.taxonomy,
+        fact.tag,
+        fact.fiscal_year,
+        fact.fiscal_period,
+        fact.unit,
+    )
+
+
+def _reject_in_batch_collisions(facts: Sequence[ParsedFact]) -> None:
+    """Fail loudly if two facts map to one DB unique tuple within a single batch.
+
+    ON CONFLICT DO NOTHING does not raise on an in-batch duplicate conflict target
+    — it silently keeps one row and drops the other. The parser's dedup key
+    (accn, tag, unit, start, end) is finer than this DB constraint (which uses the
+    period-derived fiscal_year and a constant "FY"), so a widened scope could
+    yield such a pair. Turn that silent fact-drop into an error rather than a
+    quietly-missing number. Cannot fire for the pinned universe (one FY-end per
+    calendar year each), but the guard makes the invariant explicit.
+    """
+    seen: set[_FactKey] = set()
+    for fact in facts:
+        key = _fact_dedup_key(fact)
+        if key in seen:
+            raise ValueError(
+                f"two facts collide on the facts unique key {key} within one batch "
+                "— ON CONFLICT DO NOTHING would silently drop one"
+            )
+        seen.add(key)
+
 
 async def _execute_insert(session: AsyncSession, stmt: Insert) -> int:
     """Run an insert and return the rows actually written (conflicts excluded)."""
@@ -61,6 +97,7 @@ async def persist_facts(session: AsyncSession, facts: Sequence[ParsedFact]) -> i
     """Insert facts, skipping any that collide on the dedup unique constraint."""
     if not facts:
         return 0
+    _reject_in_batch_collisions(facts)
     rows = [
         {
             "cik": f.cik,

@@ -13,6 +13,9 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from ingestion.backfill import (
     backfill,
     companies_for_args,
@@ -22,9 +25,6 @@ from ingestion.backfill import (
     require_real_user_agent,
     submissions_url,
 )
-from sqlalchemy import func, select
-from sqlalchemy.ext.asyncio import AsyncSession
-
 from ingestion.models import Filing
 from ingestion.universe import SPRINT_UNIVERSE, company_for
 
@@ -111,6 +111,7 @@ def test_companies_for_unknown_ticker_raises() -> None:
         companies_for_args(parse_args(["--ticker", "TSLA"]))
 
 
+@pytest.mark.integration
 async def test_backfill_persists_and_is_idempotent(db_session: AsyncSession) -> None:
     client = _aapl_client()
     aapl = (company_for("AAPL"),)

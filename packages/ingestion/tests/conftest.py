@@ -39,7 +39,7 @@ def require_db() -> None:
 
 @pytest.fixture
 async def db_session(require_db: None) -> AsyncIterator[AsyncSession]:
-    engine = create_async_engine(Settings().database_url)
+    engine = create_async_engine(Settings().database_url, pool_pre_ping=True)
     connection = await engine.connect()
     transaction = await connection.begin()
     session = AsyncSession(bind=connection, join_transaction_mode="create_savepoint")
