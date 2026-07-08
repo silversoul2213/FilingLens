@@ -1,6 +1,6 @@
 # FilingLens — Metrics Scoreboard
 
-> **CURRENT PHASE: 0 — Foundations & walking skeleton**
+> **CURRENT PHASE: 1 — EDGAR ingestion & parsing**
 > (Claude: read this line at session start, then open only that phase in
 > `IMPLEMENTATION_PLAN.md`.)
 
@@ -17,7 +17,7 @@ This file is the single source of truth for progress. Rules:
 
 | Phase | Name | Gate passed | Tag | Notes |
 |---|---|---|---|---|
-| 0 | Foundations & walking skeleton | — | — | |
+| 0 | Foundations & walking skeleton | ✅ 2026-07-08 | `phase-0-complete` | CI green on PR #1; qa-gatekeeper + code-reviewer PASS; W1 (request-id on 500s) fixed in-gate |
 | 1 | EDGAR ingestion & parsing | — | — | |
 | 2 | Chunk, index, hybrid retrieval | — | — | |
 | 3 | Golden dataset & eval harness | — | — | |
@@ -41,6 +41,16 @@ Append rows as metrics are measured. Never overwrite history — add a new row.
 | 2026-07-07 | 0 | `make test-fast` | ≤ 60 s | 0.9 s | 29 | n/a | offline unit suite, no docker |
 | 2026-07-07 | 0 | Backend coverage (common+api) | ≥ 85% | 98.5% | 180 stmts | n/a | `pytest --cov`, unit+integration vs pgvector service; `main.py` 100% (CORS incl.) |
 | 2026-07-07 | 0 | Lint/type errors (ruff, mypy --strict, eslint, tsc) | 0 | 0 | — | n/a | `api`+`web` CI jobs green |
+
+## Gate reports
+
+### Phase 0 — passed 2026-07-08 · tag `phase-0-complete`
+
+- **Quality gate (`make gate`):** lint ✓ · mypy `--strict` ✓ · tests 30 passed / 1 integration-skipped (offline, `DATABASE_URL` unset) · coverage **96.7% local** (unit-only) / **98.5% CI** (with the pgvector service) ≥ 85 · eval stub (no golden until Phase 3).
+- **Targets:** PR CI ~1.6 min (≤ 10) · `make test-fast` 0.9 s (≤ 60) · 0 lint/type errors — all met.
+- **Subagents:** qa-gatekeeper **PASS** (full phase diff `2358038..HEAD`) · code-reviewer **APPROVED** (full phase diff + focused re-review of the W1 fix). eval-auditor **n/a** (Phase 0 touched no evals/prompts/thresholds).
+- **In-gate fix (W1):** code-reviewer found request-id was lost on the unhandled-500 path (envelope + log + `x-request-id` header all null) — a real defect in the "request-id middleware" deliverable, latent while `/health` is total. Fixed via TDD in the gate (test `5d66bfb`, fix `2f92476`): id stashed on the ASGI scope + echoed by the envelope; re-verified APPROVED.
+- **Changelog:** none — no threshold weakened, no test deleted/skipped.
 
 ## Baselines (measured once, kept for the README)
 

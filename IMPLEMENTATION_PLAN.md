@@ -195,24 +195,25 @@ Estimated calendar assumes ~15 focused hrs/week. Check tasks off as `[x]`.
 request flows web → API → DB.
 
 **Build**
-- [ ] uv workspace (apps/api + packages/*), pnpm workspace (apps/web), Makefile with
+- [x] uv workspace (apps/api + packages/*), pnpm workspace (apps/web), Makefile with
       every target promised in CLAUDE.md (stubs allowed for eval targets).
-- [ ] docker-compose: `pgvector/pgvector:pg16`, optional `langfuse` profile; volumes;
+- [x] docker-compose: `pgvector/pgvector:pg16`, optional `langfuse` profile; volumes;
       healthchecks. `.env.example` with every variable documented.
-- [ ] Tooling: ruff (lint+format), mypy --strict, pytest + coverage, eslint,
+- [x] Tooling: ruff (lint+format), mypy --strict, pytest + coverage, eslint,
       prettier, tsc, Vitest + RTL + MSW, Playwright; pre-commit (ruff, prettier).
-- [ ] FastAPI skeleton: `/health` (checks DB), pydantic-settings config, structlog
+- [x] FastAPI skeleton: `/health` (checks DB), pydantic-settings config, structlog
       JSON logging with request IDs, error handler taxonomy.
-- [ ] Next.js shell: one page showing API health via TanStack Query.
-- [ ] GitHub Actions `ci.yml`: path-filtered api/web jobs (lint → typecheck → tests
+- [x] Next.js shell: one page showing API health via TanStack Query.
+- [x] GitHub Actions `ci.yml`: path-filtered api/web jobs (lint → typecheck → tests
       → coverage artifact) + e2e smoke on main; caching for uv/pnpm.
-- [ ] `docs/METRICS.md` scoreboard initialized; `.claude/` kit committed.
+      (Web coverage artifact deferred to Phase 6 with its ≥80% target; backend uploads one.)
+- [x] `docs/METRICS.md` scoreboard initialized; `.claude/` kit committed.
 
 **Tests first**
-- [ ] `test_health_endpoint_reports_db_status` (httpx AsyncClient, DB up and down).
-- [ ] `test_settings_fail_fast_on_missing_required_env`.
-- [ ] Web: health badge component test (MSW ok/error states).
-- [ ] Playwright smoke: page loads against compose stack, shows "api: ok".
+- [x] `test_health_endpoint_reports_db_status` (httpx AsyncClient, DB up and down).
+- [x] `test_settings_fail_fast_on_missing_required_env`.
+- [x] Web: health badge component test (MSW ok/error states).
+- [x] Playwright smoke: page loads against compose stack, shows "api: ok".
 
 **Exit gate:** CI green on a real PR; fresh-clone `make setup && make dev && make
 test` works; gatekeeper + code-reviewer PASS.
