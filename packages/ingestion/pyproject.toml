@@ -11,6 +11,7 @@ dependencies = [
     "beautifulsoup4>=4.12",
     "lxml>=5",
     "structlog>=24",
+    "pgvector>=0.5.0",
 ]
 
 [build-system]

@@ -7,8 +7,9 @@ XBRL values are ``Numeric`` (Decimal, unbounded — raw units, never scaled or
 floated); timestamps are timezone-aware UTC; fiscal vs calendar is explicit in
 column names.
 
-``chunks`` (retrieval, pgvector) is deliberately absent — it is wired at the
-late-day merge, not by Track A today.
+``chunks`` (retrieval unit: pgvector dense + Postgres FTS) is wired here at the
+late-day merge, the point at which Track A owns the schema and connects the
+retrieval logic to real rows.
 """
 
 from __future__ import annotations
@@ -16,7 +17,9 @@ from __future__ import annotations
 from datetime import date, datetime
 from decimal import Decimal
 
+from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
+    Computed,
     DateTime,
     ForeignKey,
     Numeric,
@@ -24,7 +27,14 @@ from sqlalchemy import (
     UniqueConstraint,
     func,
 )
+from sqlalchemy.dialects.postgresql import TSVECTOR
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+# bge-small-en-v1.5 output width. This literal is the single pinned dimension for
+# the chunks.embedding column; it MUST equal common Settings.embedding_dimension
+# and the chunks migration's vector(N). A guard test (tests/test_models.py)
+# enforces the three-way agreement so a model swap can't silently mismatch.
+EMBEDDING_DIM = 384
 
 
 class Base(DeclarativeBase):
@@ -103,6 +113,45 @@ class Fact(Base):
     accession_number: Mapped[str]
     form_type: Mapped[str]
     frame: Mapped[str | None]
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class Chunk(Base):
+    """A retrieval unit: a section sliced into an embedded, FTS-indexed span.
+
+    ``char_start``/``char_end`` are SECTION-relative — offsets into the section's
+    own normalized text, matching ``common.retrieval_types.Chunk`` — NOT
+    filing-relative like ``sections.char_start``. Citation resolution rebases to
+    filing coordinates via ``section.char_start + chunk.char_start``.
+    """
+
+    __tablename__ = "chunks"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    # Stable natural key (``{accession}:{section_key}:{index}``); backfill inserts
+    # ON CONFLICT (chunk_id) DO NOTHING for idempotency.
+    chunk_id: Mapped[str] = mapped_column(unique=True)
+    filing_id: Mapped[int] = mapped_column(ForeignKey("filings.id"))
+    section_id: Mapped[int] = mapped_column(ForeignKey("sections.id"))
+    filing_accession: Mapped[str]
+    ticker: Mapped[str]
+    cik: Mapped[str]
+    form_type: Mapped[str]
+    fiscal_year: Mapped[int]
+    section_key: Mapped[str]
+    chunk_index: Mapped[int]
+    text: Mapped[str] = mapped_column(Text)
+    char_start: Mapped[int]
+    char_end: Mapped[int]
+    token_count: Mapped[int]
+    embedding: Mapped[list[float]] = mapped_column(Vector(EMBEDDING_DIM))
+    # FTS lexical leg: a STORED generated tsvector Postgres keeps in lockstep with
+    # ``text``, so the DB-backed searcher's FTS query needs no write-time upkeep.
+    tsv: Mapped[str] = mapped_column(
+        TSVECTOR, Computed("to_tsvector('english', text)", persisted=True)
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
