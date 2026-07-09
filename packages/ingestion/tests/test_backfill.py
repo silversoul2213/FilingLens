@@ -140,6 +140,60 @@ def test_companies_for_unknown_ticker_raises() -> None:
         companies_for_args(parse_args(["--ticker", "TSLA"]))
 
 
+def test_parse_args_rebuild_sections_defaults_false_and_opts_in() -> None:
+    assert parse_args(["--ticker", "NVDA"]).rebuild_sections is False
+    assert (
+        parse_args(["--ticker", "NVDA", "--rebuild-sections"]).rebuild_sections is True
+    )
+
+
+@pytest.mark.integration
+async def test_backfill_rebuild_sections_reparses_and_rechunks(
+    db_session: AsyncSession,
+) -> None:
+    client = _aapl_client()
+    aapl = (company_for("AAPL"),)
+    embedder = FakeEmbedder(EMBEDDING_DIM)
+    await _purge_aapl(db_session)
+
+    first = await backfill(
+        client, db_session, aapl, embedder, api_base_url=API, archives_base_url=ARCHIVES
+    )
+    # A plain re-run is a no-op (idempotent)...
+    plain = await backfill(
+        client, db_session, aapl, embedder, api_base_url=API, archives_base_url=ARCHIVES
+    )
+    # ...but --rebuild-sections drops each filing's sections + chunks and re-parses.
+    rebuilt = await backfill(
+        client,
+        db_session,
+        aapl,
+        embedder,
+        api_base_url=API,
+        archives_base_url=ARCHIVES,
+        rebuild_sections=True,
+    )
+
+    _, _, first_sections, first_chunks = first["AAPL"]
+    _, _, plain_sections, plain_chunks = plain["AAPL"]
+    _, _, rebuilt_sections, rebuilt_chunks = rebuilt["AAPL"]
+    assert first_sections > 0 and first_chunks > 0
+    assert plain_sections == 0 and plain_chunks == 0  # nothing re-inserted
+    assert rebuilt_sections == first_sections  # dropped, then re-parsed
+    assert rebuilt_chunks == first_chunks
+
+    # No duplication survives the rebuild — the drop happened before re-insert.
+    aapl_ids = select(Filing.id).where(Filing.ticker == "AAPL")
+    section_count = await db_session.scalar(
+        select(func.count()).select_from(Section).where(Section.filing_id.in_(aapl_ids))
+    )
+    chunk_count = await db_session.scalar(
+        select(func.count()).select_from(Chunk).where(Chunk.filing_id.in_(aapl_ids))
+    )
+    assert section_count == first_sections
+    assert chunk_count == first_chunks
+
+
 @pytest.mark.integration
 async def test_backfill_persists_and_is_idempotent(db_session: AsyncSession) -> None:
     client = _aapl_client()

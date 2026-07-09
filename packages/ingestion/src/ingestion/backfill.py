@@ -37,6 +37,7 @@ from ingestion.client import EdgarClient, FileCache
 from ingestion.parser import parse_sections
 from ingestion.persistence import (
     delete_chunks_for_filing,
+    delete_sections_for_filing,
     filing_ids_by_accession,
     persist_chunks,
     persist_facts,
@@ -91,7 +92,12 @@ async def fetch_and_parse_company(
 async def _load_sections(
     fetcher: TextFetcher, session: AsyncSession, filings: Sequence[ParsedFiling]
 ) -> int:
-    """Fetch each filing's HTML, parse its sections, and persist them."""
+    """Fetch each filing's HTML, parse its sections, and persist them.
+
+    Each filing loads inside its own savepoint, so a parse failure, a missing doc,
+    or a fail-closed duplicate-key rejection rolls back just that filing and the
+    rest still load — no half-written filing.
+    """
     ids = await filing_ids_by_accession(session, [f.accession_number for f in filings])
     total = 0
     for filing in filings:
@@ -99,17 +105,33 @@ async def _load_sections(
         if filing_id is None:
             continue
         try:
-            html = await fetcher.get_text(filing.primary_doc_url)
-            sections = parse_sections(html)
-        except (ValueError, KeyError) as exc:  # parse failed / doc missing
+            async with session.begin_nested():
+                html = await fetcher.get_text(filing.primary_doc_url)
+                sections = parse_sections(html)
+                inserted = await persist_sections(session, filing_id, sections)
+        except (ValueError, KeyError) as exc:  # parse failed / doc missing / dup key
             _log.warning(
-                "section_parse_failed",
+                "section_load_failed",
                 accession=filing.accession_number,
                 error=str(exc),
             )
             continue
-        total += await persist_sections(session, filing_id, sections)
+        total += inserted
     return total
+
+
+async def _drop_sections_and_chunks(
+    session: AsyncSession, filings: Sequence[ParsedFiling]
+) -> None:
+    """Delete each filing's chunks then sections (children first — the FK is ON
+    DELETE RESTRICT) so ``--rebuild-sections`` can re-parse from a clean slate."""
+    ids = await filing_ids_by_accession(session, [f.accession_number for f in filings])
+    for filing in filings:
+        filing_id = ids.get(filing.accession_number)
+        if filing_id is None:
+            continue
+        await delete_chunks_for_filing(session, filing_id)
+        await delete_sections_for_filing(session, filing_id)
 
 
 async def _load_chunks(
@@ -184,8 +206,14 @@ async def backfill(
     api_base_url: str,
     archives_base_url: str,
     rebuild_chunks: bool = False,
+    rebuild_sections: bool = False,
 ) -> dict[str, BackfillCounts]:
-    """Fetch/parse/persist each company; return (filings, facts, sections, chunks)."""
+    """Fetch/parse/persist each company; return (filings, facts, sections, chunks).
+
+    ``rebuild_sections`` drops each filing's sections + chunks first, then
+    re-parses (from the EDGAR cache) and re-embeds — the path to repair a stale or
+    partial sectioning. It implies a chunk rebuild (the section text changed).
+    """
     results: dict[str, BackfillCounts] = {}
     for company in companies:
         filings, facts = await fetch_and_parse_company(
@@ -196,9 +224,11 @@ async def backfill(
         )
         n_filings = await persist_filings(session, filings)
         n_facts = await persist_facts(session, facts)
+        if rebuild_sections:
+            await _drop_sections_and_chunks(session, filings)
         n_sections = await _load_sections(fetcher, session, filings)
         n_chunks = await _load_chunks(
-            session, filings, embedder, rebuild=rebuild_chunks
+            session, filings, embedder, rebuild=rebuild_chunks or rebuild_sections
         )
         await session.commit()
         results[company.ticker] = (n_filings, n_facts, n_sections, n_chunks)
@@ -223,6 +253,12 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
         "--rebuild-chunks",
         action="store_true",
         help="drop each filing's chunks first, then re-embed (no vector mixing)",
+    )
+    parser.add_argument(
+        "--rebuild-sections",
+        action="store_true",
+        help="drop each filing's sections + chunks first, then re-parse from the "
+        "EDGAR cache and re-embed (repairs a stale/partial sectioning)",
     )
     return parser.parse_args(argv)
 
@@ -260,6 +296,7 @@ async def _amain(argv: Sequence[str]) -> None:
                     api_base_url=settings.edgar_api_base_url,
                     archives_base_url=settings.edgar_archives_base_url,
                     rebuild_chunks=args.rebuild_chunks,
+                    rebuild_sections=args.rebuild_sections,
                 )
     finally:
         await engine.dispose()
