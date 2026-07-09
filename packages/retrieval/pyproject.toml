@@ -3,7 +3,11 @@ name = "retrieval"
 version = "0.1.0"
 description = "FilingLens chunker, embedder, hybrid search, reranker."
 requires-python = ">=3.12"
-dependencies = ["common"]
+dependencies = [
+    "common",
+    "psycopg[binary]>=3",
+    "sqlalchemy>=2",
+]
 
 [build-system]
 requires = ["uv_build>=0.11,<0.12"]
