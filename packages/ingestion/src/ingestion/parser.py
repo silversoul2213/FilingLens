@@ -70,14 +70,31 @@ def normalize_filing_html(html: str) -> str:
 def parse_sections(html: str) -> list[ParsedSection]:
     """Parse a 10-K's HTML into non-overlapping canonical Item sections."""
     text = normalize_filing_html(html)
-    matches = [(m.start(), m.group(1).upper()) for m in _ITEM_HEADER.finditer(text)]
+    # Only a header that STARTS its line is a real section boundary. The same
+    # "Item 1A." string mid-sentence (a cross-reference) or in a running page
+    # header also matches _ITEM_HEADER but is not a section start; this one signal
+    # separates the ~22 true headers from the false matches that otherwise spawn
+    # duplicate, non-monotonic section_keys (NVDA's 10-K had 50 matches, 22 real).
+    matches = [
+        (m.start(), m.group(1).upper())
+        for m in _ITEM_HEADER.finditer(text)
+        if m.start() == 0 or text[m.start() - 1] == "\n"
+    ]
     starts = _body_item_starts(matches)
     if not starts:
         raise ValueError("no Item sections found in filing HTML — parser failed")
 
+    # A filing may reprint a header before the section proper (e.g. a "Risk
+    # Factors Summary" repeating "Item 1A. Risk Factors" ahead of the real block).
+    # Keep the LAST line-start occurrence of each key so the body — not the short
+    # preamble — wins, then order by position: exactly one span per section_key,
+    # which is what persistence's (filing_id, section_key) uniqueness expects.
+    last_start_by_key = {key: start for start, key in starts}
+    ordered = sorted((start, key) for key, start in last_start_by_key.items())
+
     sections: list[ParsedSection] = []
-    for i, (start, item) in enumerate(starts):
-        end = starts[i + 1][0] if i + 1 < len(starts) else len(text)
+    for i, (start, item) in enumerate(ordered):
+        end = ordered[i + 1][0] if i + 1 < len(ordered) else len(text)
         body = text[start:end]
         sections.append(
             ParsedSection(
@@ -88,7 +105,30 @@ def parse_sections(html: str) -> list[ParsedSection]:
                 text=body,
             )
         )
+    _validate_sections(sections)
     return sections
+
+
+def _validate_sections(sections: list[ParsedSection]) -> None:
+    """Fail closed unless the sections are a clean cover: one span per key,
+    strictly increasing item ordinals, contiguous and non-overlapping. A
+    violation means header detection was fooled; aborting the ingest is safer than
+    persisting a mangled or lossy sectioning (the failure mode this parser fixes,
+    where ON CONFLICT DO NOTHING silently dropped the large real blocks).
+    """
+    keys = [s.section_key for s in sections]
+    if len(keys) != len(set(keys)):
+        raise ValueError(f"duplicate section keys after parse: {keys}")
+    for earlier, later in zip(sections, sections[1:], strict=False):
+        if earlier.char_end != later.char_start:
+            raise ValueError("parsed sections are not contiguous / non-overlapping")
+        earlier_ord = _ORDINAL[earlier.section_key.removeprefix("item_").upper()]
+        later_ord = _ORDINAL[later.section_key.removeprefix("item_").upper()]
+        if later_ord <= earlier_ord:
+            raise ValueError(
+                f"non-monotonic section order: {earlier.section_key} → "
+                f"{later.section_key}"
+            )
 
 
 def _body_item_starts(matches: list[tuple[int, str]]) -> list[tuple[int, str]]:

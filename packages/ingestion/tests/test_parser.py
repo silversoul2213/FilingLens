@@ -17,6 +17,7 @@ from ingestion.parser import (
     _ORDINAL,
     ParsedSection,
     _body_item_starts,
+    _validate_sections,
     normalize_filing_html,
     parse_sections,
 )
@@ -189,3 +190,25 @@ def test_mid_sentence_item_header_does_not_start_a_section() -> None:
     )
     keys = [s.section_key for s in parse_sections(html)]
     assert keys == ["item_1", "item_1a", "item_7"]
+
+
+# --- post-parse invariant (fail-closed safety net) ----------------------------
+
+
+def _span(key: str, start: int, end: int) -> ParsedSection:
+    return ParsedSection(key, "title", start, end, "x" * (end - start))
+
+
+def test_validate_sections_rejects_duplicate_keys() -> None:
+    with pytest.raises(ValueError, match="duplicate section keys"):
+        _validate_sections([_span("item_7", 0, 10), _span("item_7", 10, 20)])
+
+
+def test_validate_sections_rejects_non_monotonic_ordinals() -> None:
+    with pytest.raises(ValueError, match="non-monotonic"):
+        _validate_sections([_span("item_7", 0, 10), _span("item_3", 10, 20)])
+
+
+def test_validate_sections_rejects_gaps_or_overlap() -> None:
+    with pytest.raises(ValueError, match="contiguous"):
+        _validate_sections([_span("item_1", 0, 10), _span("item_2", 12, 20)])
