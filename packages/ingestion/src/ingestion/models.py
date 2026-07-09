@@ -146,6 +146,9 @@ class Chunk(Base):
     text: Mapped[str] = mapped_column(Text)
     char_start: Mapped[int]
     char_end: Mapped[int]
+    # WHITESPACE-token count (the chunker's budget unit), NOT bge subword length —
+    # do not use for model max-length decisions; the reranker re-counts with the
+    # real tokenizer (and warns) since subwords run ~1.3-1.5x higher.
     token_count: Mapped[int]
     embedding: Mapped[list[float]] = mapped_column(Vector(EMBEDDING_DIM))
     # FTS lexical leg: a STORED generated tsvector Postgres keeps in lockstep with

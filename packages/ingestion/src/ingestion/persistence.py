@@ -169,7 +169,14 @@ async def filing_ids_by_accession(
 
 
 async def persist_chunks(session: AsyncSession, rows: list[dict[str, Any]]) -> int:
-    """Insert chunk rows, skipping any whose chunk_id already exists."""
+    """Insert chunk rows, skipping any whose chunk_id already exists.
+
+    ``ON CONFLICT (chunk_id) DO NOTHING`` keeps an existing chunk AS-IS. Since
+    ``chunk_id`` is ``{accession}:{section_key}:{index}``, re-ingesting a filing
+    whose section text CHANGED would leave the stale text/embedding in place —
+    safe for the frozen, immutable 5-company universe, but a re-embed (new model
+    or changed content) must go through the ``--rebuild-chunks`` path.
+    """
     if not rows:
         return 0
     return await _bulk_insert_ignore(session, Chunk, rows, index_elements=["chunk_id"])

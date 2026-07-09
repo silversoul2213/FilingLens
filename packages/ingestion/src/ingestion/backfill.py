@@ -122,9 +122,11 @@ async def _load_chunks(
     """Chunk each filing's persisted sections, embed, and persist the chunks.
 
     A chunk is sliced from a SECTION's own normalized text, so its offsets are
-    section-relative (contract §6). With ``rebuild=True`` a filing's existing
-    chunks are dropped first, so a re-embed with a different model never leaves
-    two embedders' vectors mixed in one index.
+    section-relative (contract §6). Without ``rebuild`` an existing chunk_id is
+    left untouched (persist_chunks is ON CONFLICT DO NOTHING) — fine while filings
+    are immutable; a re-embed (new model or changed section text) must pass
+    ``rebuild=True`` so the filing's chunks are dropped first and never leave two
+    embedders' vectors mixed in one index.
     """
     ids = await filing_ids_by_accession(session, [f.accession_number for f in filings])
     total = 0
