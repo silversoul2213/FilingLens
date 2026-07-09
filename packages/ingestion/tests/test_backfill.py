@@ -55,19 +55,15 @@ _FY2023_DOC_URL = (
 )
 
 
-def _aapl_client() -> FakeEdgarClient:
+def _aapl_client(overrides: dict[str, str] | None = None) -> FakeEdgarClient:
     aapl = company_for("AAPL")
-    return FakeEdgarClient(
-        {
-            submissions_url(API, aapl): (
-                FIXTURES / "submissions_aapl.json"
-            ).read_text(),
-            companyfacts_url(API, aapl): (
-                FIXTURES / "companyfacts_aapl.json"
-            ).read_text(),
-            _FY2023_DOC_URL: (FIXTURES / "aapl_10k_2023_excerpt.htm").read_text(),
-        }
-    )
+    responses = {
+        submissions_url(API, aapl): (FIXTURES / "submissions_aapl.json").read_text(),
+        companyfacts_url(API, aapl): (FIXTURES / "companyfacts_aapl.json").read_text(),
+        _FY2023_DOC_URL: (FIXTURES / "aapl_10k_2023_excerpt.htm").read_text(),
+    }
+    responses.update(overrides or {})
+    return FakeEdgarClient(responses)
 
 
 async def _purge_aapl(session: AsyncSession) -> None:
@@ -192,6 +188,53 @@ async def test_backfill_rebuild_sections_reparses_and_rechunks(
     )
     assert section_count == first_sections
     assert chunk_count == first_chunks
+
+
+@pytest.mark.integration
+async def test_rebuild_sections_survives_a_failed_reparse(
+    db_session: AsyncSession,
+) -> None:
+    # The data-loss edge of a rebuild: if the re-parse FAILS (doc now yields no
+    # Item sections), the filing's previously good sections must survive — the
+    # delete must happen inside the filing's savepoint AFTER a successful parse,
+    # or a --rebuild-sections run would commit the deletion and silently erase
+    # the filing from the index.
+    client = _aapl_client()
+    aapl = (company_for("AAPL"),)
+    embedder = FakeEmbedder(EMBEDDING_DIM)
+    await _purge_aapl(db_session)
+
+    first = await backfill(
+        client, db_session, aapl, embedder, api_base_url=API, archives_base_url=ARCHIVES
+    )
+    _, _, first_sections, first_chunks = first["AAPL"]
+    assert first_sections > 0 and first_chunks > 0
+
+    broken = _aapl_client(
+        {_FY2023_DOC_URL: "<html><body><p>no items here</p></body></html>"}
+    )
+    rebuilt = await backfill(
+        broken,
+        db_session,
+        aapl,
+        embedder,
+        api_base_url=API,
+        archives_base_url=ARCHIVES,
+        rebuild_sections=True,
+    )
+
+    _, _, rebuilt_sections, _ = rebuilt["AAPL"]
+    assert rebuilt_sections == 0  # the failed filing rolled back, none re-persisted
+
+    aapl_ids = select(Filing.id).where(Filing.ticker == "AAPL")
+    section_count = await db_session.scalar(
+        select(func.count()).select_from(Section).where(Section.filing_id.in_(aapl_ids))
+    )
+    chunk_count = await db_session.scalar(
+        select(func.count()).select_from(Chunk).where(Chunk.filing_id.in_(aapl_ids))
+    )
+    assert section_count == first_sections  # pre-existing sections survived
+    assert chunk_count == first_chunks  # and their chunks
 
 
 @pytest.mark.integration

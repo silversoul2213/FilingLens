@@ -12,6 +12,7 @@ from __future__ import annotations
 from dataclasses import replace
 from datetime import date
 from decimal import Decimal
+from typing import cast
 
 import pytest
 from sqlalchemy import func, select
@@ -172,3 +173,15 @@ def test_persist_sections_rejects_in_batch_collision() -> None:
 
     with pytest.raises(ValueError, match="collide on the sections unique key"):
         _reject_in_batch_section_collisions([_SECTION, clash])
+
+
+async def test_persist_sections_itself_raises_on_duplicate_key_batch() -> None:
+    # WIRING: the guard must fire inside persist_sections, before any DB access —
+    # the session is a plain object() that would explode on first touch, so this
+    # also proves the rejection happens client-side. Unwiring the guard call
+    # (leaving only the helper) must fail this test.
+    clash = replace(_SECTION, char_start=5, char_end=10, text="World")
+    untouchable = cast(AsyncSession, object())
+
+    with pytest.raises(ValueError, match="collide on the sections unique key"):
+        await persist_sections(untouchable, 1, [_SECTION, clash])

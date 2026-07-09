@@ -151,7 +151,8 @@ def test_nvda_captures_the_full_body_nothing_dropped() -> None:
     sections = _nvda_sections()
     captured = sum(s.char_end - s.char_start for s in sections)
     assert len(sections) == 22
-    assert captured == len(normalized) - sections[0].char_start
+    assert sections[-1].char_end == len(normalized)  # the cover extends to EOF
+    assert sections[0].char_start < len(normalized) * 0.15  # body starts early
     assert captured > 300_000  # a real 10-K body, not ~70k of stubs
 
 
@@ -192,6 +193,63 @@ def test_mid_sentence_item_header_does_not_start_a_section() -> None:
     assert keys == ["item_1", "item_1a", "item_7"]
 
 
+def test_reprinted_header_collapses_to_the_real_section_start() -> None:
+    # A "Risk Factors Summary" that reprints the Item 1A header before the real
+    # section: keep-LAST must anchor item_1a at the real block (keep-first would
+    # anchor it at the summary), and the preamble is absorbed into item_1.
+    html = (
+        "<html><body>"
+        "<p>Item 1. Business</p><p>Item 1A. Risk Factors</p><p>Item 7. MDA</p>"
+        "<p>Item 1. Business</p><p>We design GPUs.</p>"
+        "<p>Item 1A. Risk Factors</p><p>Summary of principal risks.</p>"
+        "<p>Item 1A. Risk Factors</p><p>The real block: competition, supply.</p>"
+        "<p>Item 7. Management Discussion</p><p>Revenue grew.</p>"
+        "</body></html>"
+    )
+    by_key = {s.section_key: s for s in parse_sections(html)}
+    assert "The real block" in by_key["item_1a"].text
+    assert "Summary of principal risks" not in by_key["item_1a"].text
+    assert "Summary of principal risks" in by_key["item_1"].text  # absorbed
+
+
+def test_stray_late_cross_reference_fails_closed() -> None:
+    # WIRING: a stray line-start reprint of an earlier item late in the body
+    # survives the line-start filter and keep-last dedup and yields a
+    # non-monotonic cover — parse_sections itself must raise, never return a
+    # silently mangled sectioning (deleting the validator call must fail this).
+    html = (
+        "<html><body>"
+        "<p>Item 1. Business</p><p>Item 1A. Risk Factors</p>"
+        "<p>Item 7. MDA</p><p>Item 8. Financials</p>"
+        "<p>Item 1. Business</p><p>GPUs.</p>"
+        "<p>Item 1A. Risk Factors</p><p>Risks.</p>"
+        "<p>Item 7. Management Discussion</p><p>Revenue grew.</p>"
+        "<p>Item 1A. Risk Factors</p>"
+        "<p>Item 8. Financial Statements</p><p>Tables.</p>"
+        "</body></html>"
+    )
+    with pytest.raises(ValueError, match="non-monotonic"):
+        parse_sections(html)
+
+
+def test_misidentified_body_start_fails_closed() -> None:
+    # With NO TOC, a hyperlinked cross-reference (line-start after normalization)
+    # whose ordinal drops below its predecessor would make the TOC-reset
+    # heuristic treat Items 1-7 as "the TOC" and silently discard them. The
+    # validator must refuse a body that does not start at Item 1.
+    html = (
+        "<html><body>"
+        "<p>Item 1. Business</p><p>We design GPUs.</p>"
+        "<p>Item 1A. Risk Factors</p><p>Real risk body.</p>"
+        "<p>Item 7. Management Discussion</p>"
+        '<p>Revenue grew. See <a href="#s">Item 1A. Risk Factors</a> above.</p>'
+        "<p>Item 8. Financial Statements</p><p>Tables.</p>"
+        "</body></html>"
+    )
+    with pytest.raises(ValueError, match="does not start at Item 1"):
+        parse_sections(html)
+
+
 # --- post-parse invariant (fail-closed safety net) ----------------------------
 
 
@@ -201,12 +259,19 @@ def _span(key: str, start: int, end: int) -> ParsedSection:
 
 def test_validate_sections_rejects_duplicate_keys() -> None:
     with pytest.raises(ValueError, match="duplicate section keys"):
-        _validate_sections([_span("item_7", 0, 10), _span("item_7", 10, 20)])
+        _validate_sections([_span("item_1", 0, 10), _span("item_1", 10, 20)])
+
+
+def test_validate_sections_rejects_body_not_starting_at_item_1() -> None:
+    with pytest.raises(ValueError, match="does not start at Item 1"):
+        _validate_sections([_span("item_1a", 0, 10), _span("item_2", 10, 20)])
 
 
 def test_validate_sections_rejects_non_monotonic_ordinals() -> None:
     with pytest.raises(ValueError, match="non-monotonic"):
-        _validate_sections([_span("item_7", 0, 10), _span("item_3", 10, 20)])
+        _validate_sections(
+            [_span("item_1", 0, 10), _span("item_7", 10, 20), _span("item_3", 20, 30)]
+        )
 
 
 def test_validate_sections_rejects_gaps_or_overlap() -> None:
