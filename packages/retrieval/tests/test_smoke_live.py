@@ -92,17 +92,20 @@ def test_offset_seam_round_trips_on_a_real_filing(sync_db_session: Session) -> N
     c_start, c_end = row["c_start"], row["c_end"]
     s_start = row["s_start"]
 
-    # 1) The SECTION-relative span is the text it claims.
+    # 1) The load-bearing check: the SECTION-relative span is the text it claims.
+    #    A filing-relative offset stored here (the contract §6 rebasing bug) would
+    #    slice past the section (c_start ~113k > the ~15k-char section) and fail.
     assert row["s_text"][c_start:c_end] == row["c_text"]
-    # 2) Non-trivial: the section is deep in the filing and the chunk is mid-section.
+    # 2) The span's width equals its text length.
+    assert c_end - c_start == len(row["c_text"])
+    # 3) Non-trivial: the section is deep in the filing and the chunk is mid-section,
+    #    so the rebasing genuinely matters (not a section starting at filing offset 0).
     assert s_start > 0
     assert c_start > 0
-    # 3) Round-trip: rebase the chunk to FILING coordinates, then recover the
-    #    section offset: filing_start - section.char_start == chunk.char_start.
+
+    # Rebase to FILING coordinates for the rendered citation (offset ± section start).
     filing_start = s_start + c_start
     filing_end = s_start + c_end
-    assert filing_start - s_start == c_start
-    assert filing_end - filing_start == c_end - c_start == len(row["c_text"])
 
     # Render the citation for the eyeball: the quoted span must read as real 10-K text.
     print(
