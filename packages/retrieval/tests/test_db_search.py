@@ -15,7 +15,6 @@ from __future__ import annotations
 from datetime import date
 
 import pytest
-from retrieval.db_search import DbHybridSearcher
 from sqlalchemy.orm import Session
 
 from common.retrieval_types import (
@@ -26,6 +25,7 @@ from common.retrieval_types import (
 )
 from ingestion.models import EMBEDDING_DIM, Filing, Section
 from ingestion.models import Chunk as ChunkRow
+from retrieval.db_search import DbHybridSearcher
 from retrieval.embedder import FakeEmbedder
 from retrieval.search import InMemoryHybridSearcher
 
@@ -158,12 +158,37 @@ def test_result_count_respects_k(db_searcher: DbHybridSearcher) -> None:
     assert len(results) == 3
 
 
-def test_results_are_sorted_by_score_descending(
-    db_searcher: DbHybridSearcher,
+def test_dense_leg_orders_by_cosine_similarity(
+    db_searcher: DbHybridSearcher, chunks: list[Chunk]
 ) -> None:
-    results = db_searcher.search("cloud revenue services", SearchFilters(), k=10)
-    scores = [r.score for r in results]
-    assert scores == sorted(scores, reverse=True)
+    # Guards the pgvector cosine ORDER BY specifically (the Azure known-answer
+    # would float up on the lexical leg alone, so it does NOT exercise dense
+    # ranking): the fused result carrying dense_rank==1 must be the chunk the
+    # query is most cosine-similar to, computed independently here. FakeEmbedder
+    # is deterministic and L2-normalizes, so cosine reduces to a dot product.
+    def _cosine(a: list[float], b: list[float]) -> float:
+        dot = sum(x * y for x, y in zip(a, b, strict=True))
+        na = sum(x * x for x in a) ** 0.5
+        nb = sum(x * x for x in b) ** 0.5
+        return 0.0 if na == 0.0 or nb == 0.0 else dot / (na * nb)
+
+    query = "Azure cloud services revenue growth"
+    embedder = FakeEmbedder(EMBEDDING_DIM)
+    query_vec = embedder.embed_query(query)
+    doc_vecs = dict(
+        zip(
+            (c.chunk_id for c in chunks),
+            embedder.embed_documents([c.text for c in chunks]),
+            strict=True,
+        )
+    )
+    expected_dense_top = max(
+        chunks, key=lambda c: _cosine(query_vec, doc_vecs[c.chunk_id])
+    ).chunk_id
+
+    results = db_searcher.search(query, SearchFilters(), k=20)
+    dense_top = next(r.chunk.chunk_id for r in results if r.dense_rank == 1)
+    assert dense_top == expected_dense_top  # the pgvector cosine leg's #1
 
 
 def test_nonpositive_k_raises(db_searcher: DbHybridSearcher) -> None:
