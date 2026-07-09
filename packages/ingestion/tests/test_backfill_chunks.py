@@ -32,6 +32,12 @@ pytestmark = pytest.mark.integration
 # is hermetic regardless of prior backfills committed to the shared dev DB.
 _ACCESSION = "9999999999-99-999999"
 
+# A long section (> the 350-token chunk window) so it splits into multiple
+# chunks — the later ones have a NON-ZERO section-relative char_start, which is
+# what makes the round-trip assertion below a real test of the rebasing rather
+# than trivially true for a single chunk starting at 0.
+_LONG_TEXT = " ".join(f"clause{i}" for i in range(400))
+
 _SECTIONS = [
     ParsedSection(
         section_key="item_7",
@@ -46,6 +52,13 @@ _SECTIONS = [
         char_start=5000,
         char_end=5000 + 60,
         text="risks include supply chain disruption and currency headwinds now",
+    ),
+    ParsedSection(
+        section_key="item_1",
+        title="Business",
+        char_start=8000,
+        char_end=8000 + len(_LONG_TEXT),
+        text=_LONG_TEXT,
     ),
 ]
 
@@ -99,6 +112,10 @@ async def test_load_chunks_writes_section_relative_chunks(
         assert recovered == chunk.text
         assert len(chunk.embedding) == EMBEDDING_DIM
         assert chunk.section_id is not None
+    # The long section split into >1 chunk, so at least one chunk starts at a
+    # non-zero section offset — the round-trip above genuinely exercises rebasing,
+    # not just the single-chunk char_start==0 case.
+    assert any(c.char_start > 0 for c in rows)
 
 
 async def test_load_chunks_is_idempotent(db_session: AsyncSession) -> None:
