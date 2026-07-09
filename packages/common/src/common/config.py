@@ -42,6 +42,28 @@ class Settings(BaseSettings):
     edgar_cache_dir: str = ".edgar_cache"
     edgar_max_rps: int = 10
 
+    # Retrieval models — consumed by packages/retrieval (real bge embedder +
+    # cross-encoder) and the chunk-embedding backfill. Defaults are the pinned
+    # CPU choices; unit tests never load these (they use a FakeEmbedder), so the
+    # heavy models are downloaded only on the live/backfill path.
+    #
+    # embedding_dimension is the SINGLE source of the chunks.embedding vector
+    # width: it must equal the model's real output dim AND the vector(N) in the
+    # Alembic migration. A guard test asserts model↔dimension consistency so a
+    # model swap that changes the width cannot silently mismatch the index.
+    embedding_model: str = "BAAI/bge-small-en-v1.5"
+    embedding_dimension: int = 384
+    # bge English v1.5 retrieval prepends a short instruction to the QUERY side
+    # only (documents are embedded verbatim).
+    embedding_query_instruction: str = (
+        "Represent this sentence for searching relevant passages:"
+    )
+    reranker_model: str = "BAAI/bge-reranker-base"
+    # Max tokens the cross-encoder scores per (query, chunk) pair; longer pairs
+    # are truncated, so the reranker guards against silently dropping a chunk's
+    # tail past this length.
+    reranker_max_length: int = 512
+
 
 @lru_cache
 def get_settings() -> Settings:
