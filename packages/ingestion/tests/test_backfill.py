@@ -13,7 +13,7 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ingestion.backfill import (
@@ -25,8 +25,9 @@ from ingestion.backfill import (
     require_real_user_agent,
     submissions_url,
 )
-from ingestion.models import Filing, Section
+from ingestion.models import EMBEDDING_DIM, Chunk, Fact, Filing, Section
 from ingestion.universe import SPRINT_UNIVERSE, company_for
+from retrieval.embedder import FakeEmbedder
 
 FIXTURES = Path(__file__).parent / "fixtures"
 API = "https://data.sec.gov"
@@ -67,6 +68,24 @@ def _aapl_client() -> FakeEdgarClient:
             _FY2023_DOC_URL: (FIXTURES / "aapl_10k_2023_excerpt.htm").read_text(),
         }
     )
+
+
+async def _purge_aapl(session: AsyncSession) -> None:
+    """Delete all AAPL-scoped rows WITHIN the caller's rolled-back savepoint.
+
+    The shared dev DB may already hold AAPL's real history from a prior backfill,
+    which would make the absolute-count assertions below (``== 2`` filings, etc.)
+    fail. Clearing AAPL here — children before parents for the FKs — gives the
+    test a clean slate without touching real data: the db_session fixture's outer
+    rollback restores everything. This keeps the assertions strong (not weakened
+    to tolerate leftovers) and hermetic in any environment.
+    """
+    aapl = company_for("AAPL")
+    aapl_filing_ids = select(Filing.id).where(Filing.ticker == aapl.ticker)
+    await session.execute(delete(Chunk).where(Chunk.filing_id.in_(aapl_filing_ids)))
+    await session.execute(delete(Section).where(Section.filing_id.in_(aapl_filing_ids)))
+    await session.execute(delete(Fact).where(Fact.cik == aapl.cik))
+    await session.execute(delete(Filing).where(Filing.ticker == aapl.ticker))
 
 
 def test_submissions_and_companyfacts_urls_use_padded_cik() -> None:
@@ -125,29 +144,54 @@ def test_companies_for_unknown_ticker_raises() -> None:
 async def test_backfill_persists_and_is_idempotent(db_session: AsyncSession) -> None:
     client = _aapl_client()
     aapl = (company_for("AAPL"),)
+    embedder = FakeEmbedder(EMBEDDING_DIM)
+    await _purge_aapl(db_session)  # clean slate within the rolled-back savepoint
 
     first = await backfill(
-        client, db_session, aapl, api_base_url=API, archives_base_url=ARCHIVES
+        client,
+        db_session,
+        aapl,
+        embedder,
+        api_base_url=API,
+        archives_base_url=ARCHIVES,
     )
     second = await backfill(
-        client, db_session, aapl, api_base_url=API, archives_base_url=ARCHIVES
+        client,
+        db_session,
+        aapl,
+        embedder,
+        api_base_url=API,
+        archives_base_url=ARCHIVES,
     )
 
-    first_filings, first_facts, first_sections = first["AAPL"]
-    second_filings, second_facts, second_sections = second["AAPL"]
+    first_filings, first_facts, first_sections, first_chunks = first["AAPL"]
+    second_filings, second_facts, second_sections, second_chunks = second["AAPL"]
     assert first_filings == 2  # the two 10-Ks in the fixture
     assert first_facts > 0
     # Sections load only for the FY2023 10-K (its HTML is in the fake); the FY2024
     # 10-K's doc URL is absent, exercising the log-and-continue path.
     assert first_sections > 0
-    # A re-run inserts nothing new (idempotent across filings, facts, and sections).
+    assert first_chunks > 0  # chunks built + embedded from the loaded sections
+    # A re-run inserts nothing new (idempotent across filings, facts, sections, chunks).
     assert second_filings == 0
     assert second_facts == 0
     assert second_sections == 0
+    assert second_chunks == 0
 
     filing_count = await db_session.scalar(
         select(func.count()).select_from(Filing).where(Filing.ticker == "AAPL")
     )
     assert filing_count == 2
-    section_count = await db_session.scalar(select(func.count()).select_from(Section))
+    aapl_filing_ids = select(Filing.id).where(Filing.ticker == "AAPL")
+    section_count = await db_session.scalar(
+        select(func.count())
+        .select_from(Section)
+        .where(Section.filing_id.in_(aapl_filing_ids))
+    )
     assert section_count == first_sections
+    chunk_count = await db_session.scalar(
+        select(func.count())
+        .select_from(Chunk)
+        .where(Chunk.filing_id.in_(aapl_filing_ids))
+    )
+    assert chunk_count == first_chunks
