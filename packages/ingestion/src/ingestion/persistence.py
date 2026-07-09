@@ -13,11 +13,11 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any, cast
 
-from sqlalchemy import CursorResult, select
+from sqlalchemy import CursorResult, delete, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ingestion.models import Base, Fact, Filing, Section
+from ingestion.models import Base, Chunk, Fact, Filing, Section
 from ingestion.parser import ParsedSection
 from ingestion.submissions import ParsedFiling
 from ingestion.xbrl import ParsedFact
@@ -166,3 +166,22 @@ async def filing_ids_by_accession(
     )
     rows = (await session.execute(stmt)).tuples().all()
     return dict(rows)
+
+
+async def persist_chunks(session: AsyncSession, rows: list[dict[str, Any]]) -> int:
+    """Insert chunk rows, skipping any whose chunk_id already exists."""
+    if not rows:
+        return 0
+    return await _bulk_insert_ignore(session, Chunk, rows, index_elements=["chunk_id"])
+
+
+async def sections_for_filing(session: AsyncSession, filing_id: int) -> list[Section]:
+    """Return a filing's persisted sections, ordered by id (insertion order)."""
+    stmt = select(Section).where(Section.filing_id == filing_id).order_by(Section.id)
+    return list((await session.execute(stmt)).scalars().all())
+
+
+async def delete_chunks_for_filing(session: AsyncSession, filing_id: int) -> int:
+    """Delete a filing's chunks (the rebuild-index path); return the count removed."""
+    result = await session.execute(delete(Chunk).where(Chunk.filing_id == filing_id))
+    return cast("CursorResult[Any]", result).rowcount

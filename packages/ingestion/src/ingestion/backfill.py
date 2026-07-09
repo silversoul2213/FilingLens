@@ -4,13 +4,15 @@
 goes through the rate-limited ``EdgarClient`` (a real User-Agent is required — the
 run refuses to start while it's still the placeholder). Per company: submissions +
 XBRL facts are parsed and persisted, then each 10-K's HTML is fetched and its
-sections parsed and persisted. Everything is idempotent (ON CONFLICT DO NOTHING),
-so re-running is safe; a section-parse failure on one filing is logged and skipped
-(thin scope — spot-check, don't chase accuracy).
+sections parsed and persisted, then each section is chunked, embedded, and its
+chunks persisted. Everything is idempotent (ON CONFLICT DO NOTHING), so re-running
+is safe; a section-parse failure on one filing is logged and skipped (thin scope —
+spot-check, don't chase accuracy). ``--rebuild-chunks`` drops each filing's chunks
+first, to re-embed with a new model without mixing vectors in the index.
 
-``_amain`` / ``main`` are thin live glue (construct the real client + engine) over
-the tested orchestration in ``backfill`` / ``fetch_and_parse_company``; they are
-not unit-tested because doing so would only exercise mocked I/O.
+``_amain`` / ``main`` are thin live glue (construct the real client, engine, and
+bge embedder) over the tested orchestration in ``backfill`` / ``_load_chunks``;
+they are not unit-tested because doing so would only exercise mocked I/O.
 """
 
 from __future__ import annotations
@@ -30,20 +32,29 @@ from sqlalchemy.ext.asyncio import (
 )
 
 from common.config import get_settings
+from common.retrieval_types import Chunk, Embedder
 from ingestion.client import EdgarClient, FileCache
 from ingestion.parser import parse_sections
 from ingestion.persistence import (
+    delete_chunks_for_filing,
     filing_ids_by_accession,
+    persist_chunks,
     persist_facts,
     persist_filings,
     persist_sections,
+    sections_for_filing,
 )
 from ingestion.submissions import ParsedFiling, discover_filings
 from ingestion.universe import SPRINT_UNIVERSE, Company, company_for
 from ingestion.xbrl import ParsedFact, parse_company_facts
+from retrieval.bge import BgeEmbedder
+from retrieval.chunker import chunk_section
 
 _UA_PLACEHOLDER_MARKER = "set EDGAR_USER_AGENT"
 _log = structlog.get_logger(__name__)
+
+# (filings, facts, sections, chunks) inserted per company.
+BackfillCounts = tuple[int, int, int, int]
 
 
 class TextFetcher(Protocol):
@@ -101,16 +112,79 @@ async def _load_sections(
     return total
 
 
+async def _load_chunks(
+    session: AsyncSession,
+    filings: Sequence[ParsedFiling],
+    embedder: Embedder,
+    *,
+    rebuild: bool = False,
+) -> int:
+    """Chunk each filing's persisted sections, embed, and persist the chunks.
+
+    A chunk is sliced from a SECTION's own normalized text, so its offsets are
+    section-relative (contract §6). With ``rebuild=True`` a filing's existing
+    chunks are dropped first, so a re-embed with a different model never leaves
+    two embedders' vectors mixed in one index.
+    """
+    ids = await filing_ids_by_accession(session, [f.accession_number for f in filings])
+    total = 0
+    for filing in filings:
+        filing_id = ids.get(filing.accession_number)
+        if filing_id is None:
+            continue
+        if rebuild:
+            await delete_chunks_for_filing(session, filing_id)
+        pending: list[tuple[int, Chunk]] = []  # (section_id, chunk)
+        for section in await sections_for_filing(session, filing_id):
+            for chunk in chunk_section(
+                text=section.text,
+                filing_accession=filing.accession_number,
+                ticker=filing.ticker,
+                cik=filing.cik,
+                form_type=filing.form_type,
+                fiscal_year=filing.fiscal_year,
+                section_key=section.section_key,
+            ):
+                pending.append((section.id, chunk))
+        if not pending:
+            continue
+        vectors = embedder.embed_documents([c.text for _, c in pending])
+        rows = [
+            {
+                "chunk_id": c.chunk_id,
+                "filing_id": filing_id,
+                "section_id": section_id,
+                "filing_accession": c.filing_accession,
+                "ticker": c.ticker,
+                "cik": c.cik,
+                "form_type": c.form_type,
+                "fiscal_year": c.fiscal_year,
+                "section_key": c.section_key,
+                "chunk_index": c.chunk_index,
+                "text": c.text,
+                "char_start": c.char_start,
+                "char_end": c.char_end,
+                "token_count": c.token_count,
+                "embedding": vec,
+            }
+            for (section_id, c), vec in zip(pending, vectors, strict=True)
+        ]
+        total += await persist_chunks(session, rows)
+    return total
+
+
 async def backfill(
     fetcher: TextFetcher,
     session: AsyncSession,
     companies: Sequence[Company],
+    embedder: Embedder,
     *,
     api_base_url: str,
     archives_base_url: str,
-) -> dict[str, tuple[int, int, int]]:
-    """Fetch/parse/persist each company; return (filings, facts, sections) counts."""
-    results: dict[str, tuple[int, int, int]] = {}
+    rebuild_chunks: bool = False,
+) -> dict[str, BackfillCounts]:
+    """Fetch/parse/persist each company; return (filings, facts, sections, chunks)."""
+    results: dict[str, BackfillCounts] = {}
     for company in companies:
         filings, facts = await fetch_and_parse_company(
             fetcher,
@@ -121,8 +195,11 @@ async def backfill(
         n_filings = await persist_filings(session, filings)
         n_facts = await persist_facts(session, facts)
         n_sections = await _load_sections(fetcher, session, filings)
+        n_chunks = await _load_chunks(
+            session, filings, embedder, rebuild=rebuild_chunks
+        )
         await session.commit()
-        results[company.ticker] = (n_filings, n_facts, n_sections)
+        results[company.ticker] = (n_filings, n_facts, n_sections, n_chunks)
     return results
 
 
@@ -140,6 +217,11 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--all", action="store_true", help="ingest the whole universe")
     group.add_argument("--ticker", help="ingest a single ticker, e.g. AAPL")
+    parser.add_argument(
+        "--rebuild-chunks",
+        action="store_true",
+        help="drop each filing's chunks first, then re-embed (no vector mixing)",
+    )
     return parser.parse_args(argv)
 
 
@@ -154,6 +236,7 @@ async def _amain(argv: Sequence[str]) -> None:
     settings = get_settings()
     require_real_user_agent(settings.edgar_user_agent)
     companies = companies_for_args(args)
+    embedder = BgeEmbedder.from_settings(settings)
 
     engine = create_async_engine(settings.database_url, pool_pre_ping=True)
     cache = FileCache(settings.edgar_cache_dir)
@@ -171,15 +254,18 @@ async def _amain(argv: Sequence[str]) -> None:
                     client,
                     session,
                     companies,
+                    embedder,
                     api_base_url=settings.edgar_api_base_url,
                     archives_base_url=settings.edgar_archives_base_url,
+                    rebuild_chunks=args.rebuild_chunks,
                 )
     finally:
         await engine.dispose()
 
-    for ticker, (n_filings, n_facts, n_sections) in results.items():
+    for ticker, (n_filings, n_facts, n_sections, n_chunks) in results.items():
         print(
-            f"{ticker}: +{n_filings} filings, +{n_facts} facts, +{n_sections} sections"
+            f"{ticker}: +{n_filings} filings, +{n_facts} facts, "
+            f"+{n_sections} sections, +{n_chunks} chunks"
         )
 
 
