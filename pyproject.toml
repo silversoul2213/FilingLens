@@ -28,6 +28,9 @@ dev = [
     "ruff>=0.6",
     "pre-commit>=3",
 ]
+models = [
+    "sentence-transformers>=3",
+]
 
 [tool.ruff]
 line-length = 88
@@ -68,6 +71,13 @@ mypy_path = [
     "packages/agents/src",
     "packages/evals/src",
 ]
+
+# sentence-transformers ships no type stubs and is imported only on the live
+# path (BgeEmbedder.from_settings / the cross-encoder loader), never in unit
+# tests. Ignore its missing stubs rather than vendor incomplete ones.
+[[tool.mypy.overrides]]
+module = ["sentence_transformers.*"]
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = [
