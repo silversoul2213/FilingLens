@@ -114,3 +114,46 @@ def test_offset_seam_round_trips_on_a_real_filing(sync_db_session: Session) -> N
         f"(section-relative {c_start}-{c_end})\n"
         f"  QUOTED: … {row['c_text'][:240]} …"
     )
+
+
+# NVDA presents its financial statements under Part IV Item 15 (its Item 8 is a
+# cross-reference pointer), so this smoke — the acceptance check for the section
+# parser fix + NVDA re-ingest — must surface the revenue figure from an item_15
+# (or item_8) chunk. Hand-read from the FY2026 Consolidated Statements of Income
+# ($ in millions): Revenue 215,938 (FY2026) / 130,497 (FY2025) / 60,922 (FY2024).
+_NVDA_FY2026_ACCESSION = "0001045810-26-000021"
+_NVDA_FY2026_REVENUE_MILLIONS = "215,938"
+
+
+def test_nvda_fy2026_revenue_chunk_survives_rerank(sync_db_session: Session) -> None:
+    settings = Settings()
+    embedder = BgeEmbedder.from_settings(settings)
+    searcher = DbHybridSearcher(sync_db_session, embedder)
+    reranker = CrossEncoderReranker(
+        cross_encoder_scorer(
+            settings.reranker_model, max_length=settings.reranker_max_length
+        )
+    )
+
+    query = "What was NVIDIA's total revenue in fiscal year 2026?"
+    filters = SearchFilters(ticker="NVDA", fiscal_year=2026)
+    fused = searcher.search(query, filters, k=50)
+    top = reranker.rerank(query, fused, top_k=8)
+
+    hits = [rc for rc in top if _NVDA_FY2026_REVENUE_MILLIONS in rc.chunk.text]
+    assert hits, (
+        f"NVDA FY2026 revenue ({_NVDA_FY2026_REVENUE_MILLIONS}) missing from "
+        f"reranked top-{len(top)}: {[rc.chunk.chunk_id for rc in top]} — the "
+        "financial statements must be indexed (Item 15), not dropped as a stub"
+    )
+    hit = hits[0].chunk
+    assert hit.filing_accession == _NVDA_FY2026_ACCESSION
+    assert hit.fiscal_year == 2026
+    # Financials live under Part IV Item 15 for NVDA; Item 8 is the pointer.
+    assert hit.section_key in {"item_8", "item_15"}
+    print(
+        f"\n[CITATION] {hit.ticker} {hit.form_type} FY{hit.fiscal_year} "
+        f"[{hit.filing_accession}:{hit.section_key}] "
+        f"chars {hit.char_start}-{hit.char_end}\n"
+        f"  … {hit.text[:240]} …"
+    )
