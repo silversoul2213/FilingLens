@@ -91,6 +91,23 @@ REAL stack — a browser at :3100 fetching the API at :8000, backed by Postgres:
 
 ---
 
+## Day-1 ingestion (Track A): EDGAR + the offset-frame seam
+
+- **`EDGAR_USER_AGENT` is required for the live backfill.** `make backfill`
+  (`python -m ingestion.backfill`) refuses to start while the User-Agent is the
+  config placeholder — SEC 403-blocks generic/missing User-Agents. Set it in
+  `.env` as `AppName contact@email` (the contact email is in `PROJECT_FACTS.md`):
+  `EDGAR_USER_AGENT=FilingLens/0.1 somilstudy001@gmail.com`. All sec.gov traffic
+  goes through `EdgarClient` (rate-limited; responses cached in `.edgar_cache/`,
+  gitignored).
+- **Run Alembic + backfill from the repo root** (`make migrate`, `make backfill`)
+  so `Settings(env_file=".env")` resolves — `cd apps/api` would silently lose `.env`.
+- **Offset-frame seam (Track A ↔ Track B merge):** `sections.char_start/char_end`
+  are **filing**-relative; `Chunk.char_start/char_end` are **section**-relative —
+  the merge-time chunk builder must translate. See `docs/CONTRACT_DAY1.md` §2 + §6.
+
+---
+
 ## Known tooling footguns & parked decisions (Phase 0)
 
 Durable record of Task-1 tooling decisions a future change could silently break.

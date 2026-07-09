@@ -97,6 +97,17 @@ protocols and the `Chunk` dataclass — never on SQLAlchemy or a concrete embedd
 every unit test uses a `FakeEmbedder`/fixtures and runs offline, and the real models
 slot in behind the same seam.
 
+> **Offset frames — the seam the merge must translate (Track A note, Day 1).**
+> `Chunk.char_start/char_end` above are **SECTION-relative** (offsets into the
+> section's own normalized text). But the `sections` table (§3) stores
+> `char_start/char_end` as **FILING-relative** (offsets into the whole filing's
+> normalized text). These are two different coordinate frames. The merge-time
+> chunk builder (§6) that turns a `sections` row into `Chunk`s **must rebase**:
+> when it splits `section.text`, each `Chunk.char_start/end` is measured from the
+> start of that section's text — i.e. subtract the section's filing-relative
+> `char_start` from any filing-level position. Getting this wrong silently
+> misaligns every citation span (a known Track-A vs Track-B integration risk).
+
 ---
 
 ## 3. Table shapes (Track A implements; B reads the shape only)
@@ -177,6 +188,12 @@ against the same `Chunk` dataclass — so if a field feels wrong, fix it in §2 
    `chunks` rows → `RetrievedChunk`) and runs the real backfill (5 companies × ~3 FY).
 4. Run the retrieval smoke against the real index (pgvector + FTS): a known query
    returns the expected chunk. Confirm zero rate-limit violations in the backfill log.
+
+**Offset translation (see the §2 note).** The chunk builder slices `section.text`
+and must emit **SECTION-relative** `Chunk.char_start/char_end`: subtract the
+section's **filing-relative** `char_start` from any filing-level position. Section
+spans (DB) are filing-relative; Chunk spans (contract) are section-relative — do
+not pass one through as the other.
 
 Integration point = the `chunks` table + the `HybridSearcher` adapter. Everything
 upstream (chunker→embed) and the ranking logic were already built and tested by B in
