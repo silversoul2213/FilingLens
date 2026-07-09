@@ -32,8 +32,9 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 # bge-small-en-v1.5 output width. This literal is the single pinned dimension for
 # the chunks.embedding column; it MUST equal common Settings.embedding_dimension
-# and the chunks migration's vector(N). A guard test (tests/test_models.py)
-# enforces the three-way agreement so a model swap can't silently mismatch.
+# (a guard test in tests/test_models.py enforces that, and that the column is
+# sized to it). The chunks migration's vector(384) is an immutable snapshot pinned
+# to this same value at write time — a width change means a NEW migration.
 EMBEDDING_DIM = 384
 
 
