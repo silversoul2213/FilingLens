@@ -9,9 +9,9 @@ RetrievedChunk for debugging/ablation, and breaks score ties deterministically.
 from __future__ import annotations
 
 import pytest
-from retrieval.fusion import reciprocal_rank_fusion
 
 from common.retrieval_types import Chunk, RetrievedChunk
+from retrieval.fusion import reciprocal_rank_fusion
 
 
 def _mk(chunk_id: str) -> Chunk:

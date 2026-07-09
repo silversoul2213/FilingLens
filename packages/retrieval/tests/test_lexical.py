@@ -8,9 +8,8 @@ explicit tie-break and a realistic fixture query.
 
 from __future__ import annotations
 
-from retrieval.lexical import lexical_scores, rank_lexical
-
 from common.retrieval_types import Chunk
+from retrieval.lexical import lexical_scores, rank_lexical
 
 
 def _mk(chunk_id: str, text: str) -> Chunk:

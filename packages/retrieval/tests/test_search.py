@@ -9,10 +9,10 @@ logic it exercises is exactly what ships behind the same protocol.
 from __future__ import annotations
 
 import pytest
-from retrieval.search import InMemoryHybridSearcher
 
 from common.retrieval_types import Chunk, HybridSearcher, SearchFilters
 from retrieval.embedder import FakeEmbedder
+from retrieval.search import InMemoryHybridSearcher
 
 
 def _searcher(chunks: list[Chunk]) -> InMemoryHybridSearcher:

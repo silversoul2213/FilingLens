@@ -11,9 +11,9 @@ from __future__ import annotations
 from collections.abc import Callable
 
 import pytest
-from retrieval.reranker import CrossEncoderReranker
 
 from common.retrieval_types import Chunk, Reranker, RetrievedChunk
+from retrieval.reranker import CrossEncoderReranker
 
 
 def _mk(chunk_id: str, text: str) -> Chunk:
