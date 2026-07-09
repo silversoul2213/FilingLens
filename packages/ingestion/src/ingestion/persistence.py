@@ -63,6 +63,27 @@ def _reject_in_batch_collisions(facts: Sequence[ParsedFact]) -> None:
         seen.add(key)
 
 
+def _reject_in_batch_section_collisions(sections: Sequence[ParsedSection]) -> None:
+    """Fail loudly if two sections in one filing's batch share a section_key.
+
+    persist_sections inserts ON CONFLICT (filing_id, section_key) DO NOTHING for
+    cross-run idempotency, but that same clause silently keeps one row and drops
+    the other on an in-batch duplicate — the exact failure that starved NVDA,
+    where a fooled parser emitted the same key for a stub and for the real 100k+
+    block and the stub won. The fixed parser never emits duplicates; this guard
+    makes that an enforced invariant instead of a silent data loss.
+    """
+    seen: set[str] = set()
+    for section in sections:
+        if section.section_key in seen:
+            raise ValueError(
+                f"two sections collide on the sections unique key "
+                f"{section.section_key!r} within one filing's batch — "
+                "ON CONFLICT DO NOTHING would silently drop one"
+            )
+        seen.add(section.section_key)
+
+
 async def _bulk_insert_ignore(
     session: AsyncSession,
     table: type[Base],
@@ -139,6 +160,7 @@ async def persist_sections(
     """Insert a filing's sections, skipping any (filing_id, section_key) present."""
     if not sections:
         return 0
+    _reject_in_batch_section_collisions(sections)
     rows = [
         {
             "filing_id": filing_id,
@@ -191,4 +213,16 @@ async def sections_for_filing(session: AsyncSession, filing_id: int) -> list[Sec
 async def delete_chunks_for_filing(session: AsyncSession, filing_id: int) -> int:
     """Delete a filing's chunks (the rebuild-index path); return the count removed."""
     result = await session.execute(delete(Chunk).where(Chunk.filing_id == filing_id))
+    return cast("CursorResult[Any]", result).rowcount
+
+
+async def delete_sections_for_filing(session: AsyncSession, filing_id: int) -> int:
+    """Delete a filing's sections (the rebuild-sections path); return the count.
+
+    chunks.section_id FKs sections with ON DELETE RESTRICT, so callers must delete
+    the filing's chunks first (delete_chunks_for_filing).
+    """
+    result = await session.execute(
+        delete(Section).where(Section.filing_id == filing_id)
+    )
     return cast("CursorResult[Any]", result).rowcount

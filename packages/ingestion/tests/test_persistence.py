@@ -17,9 +17,12 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ingestion.models import Fact, Filing
+from ingestion.models import Fact, Filing, Section
+from ingestion.parser import ParsedSection
 from ingestion.persistence import (
     _reject_in_batch_collisions,
+    _reject_in_batch_section_collisions,
+    delete_sections_for_filing,
     filing_ids_by_accession,
     persist_facts,
     persist_filings,
@@ -117,3 +120,55 @@ def test_persist_facts_rejects_in_batch_collision() -> None:
 
     with pytest.raises(ValueError, match="collide on the facts unique key"):
         _reject_in_batch_collisions([_FACT, clash])
+
+
+_SECTION = ParsedSection(
+    section_key="item_1",
+    title="Business",
+    char_start=0,
+    char_end=5,
+    text="Hello",
+)
+
+
+@pytest.mark.integration
+async def test_persist_sections_is_idempotent(db_session: AsyncSession) -> None:
+    await persist_filings(db_session, [_FILING])
+    filing_id = (await filing_ids_by_accession(db_session, [_ACCN]))[_ACCN]
+
+    first = await persist_sections(db_session, filing_id, [_SECTION])
+    second = await persist_sections(db_session, filing_id, [_SECTION])
+
+    count = await db_session.scalar(
+        select(func.count()).select_from(Section).where(Section.filing_id == filing_id)
+    )
+    assert first == 1
+    assert second == 0  # re-insert conflicts on uq_sections_filing_key → skipped
+    assert count == 1
+
+
+@pytest.mark.integration
+async def test_delete_sections_for_filing_removes_them(
+    db_session: AsyncSession,
+) -> None:
+    await persist_filings(db_session, [_FILING])
+    filing_id = (await filing_ids_by_accession(db_session, [_ACCN]))[_ACCN]
+    await persist_sections(db_session, filing_id, [_SECTION])
+
+    removed = await delete_sections_for_filing(db_session, filing_id)
+
+    count = await db_session.scalar(
+        select(func.count()).select_from(Section).where(Section.filing_id == filing_id)
+    )
+    assert removed == 1
+    assert count == 0
+
+
+def test_persist_sections_rejects_in_batch_collision() -> None:
+    # Two sections sharing (filing_id, section_key): ON CONFLICT DO NOTHING would
+    # silently drop one — exactly the bug that starved NVDA — so persistence must
+    # reject the batch before any DB access.
+    clash = replace(_SECTION, char_start=5, char_end=10, text="World")
+
+    with pytest.raises(ValueError, match="collide on the sections unique key"):
+        _reject_in_batch_section_collisions([_SECTION, clash])
