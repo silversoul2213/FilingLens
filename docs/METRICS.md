@@ -41,6 +41,8 @@ Append rows as metrics are measured. Never overwrite history — add a new row.
 | 2026-07-07 | 0 | `make test-fast` | ≤ 60 s | 0.9 s | 29 | n/a | offline unit suite, no docker |
 | 2026-07-07 | 0 | Backend coverage (common+api) | ≥ 85% | 98.5% | 180 stmts | n/a | `pytest --cov`, unit+integration vs pgvector service; `main.py` 100% (CORS incl.) |
 | 2026-07-07 | 0 | Lint/type errors (ruff, mypy --strict, eslint, tsc) | 0 | 0 | — | n/a | `api`+`web` CI jobs green |
+| 2026-07-10 | 1 | Corpus completeness — NVDA section chars per 10-K | persisted == parser's own full extraction (nothing dropped) | 294k–339k/filing, byte-exact vs parser (was 62k–73k, ~79% silently dropped) | 6 filings | live | Line-start parser fix + `--rebuild-sections` NVDA re-ingest; root cause: cross-ref `Item N.` matches + ON CONFLICT DO NOTHING. Peers re-verified byte-identical (28/28 filings match DB); NVDA financials live under `item_15` (its Item 8 is a cross-ref pointer — source-faithful). qa-gatekeeper PASS (after 1 FAIL round: rebuild savepoint + guard wiring + body-start check), code-reviewer findings closed. |
+| 2026-07-10 | 1 | Chunk vector integrity — NVDA re-embed | 384-d, L2-norm 1.0, passage path (no query prefix) | dim min=max=384; norm min=max=1.000000; 0 orphans/stale | 1049 chunks | live | All 3 live smokes green (AAPL revenue, AAPL offset seam, new NVDA FY2026 revenue citing `item_15`); NVDA offset seam reconciled ad-hoc on re-ingested item_7+item_15 chunks. Zero EDGAR egress during rebuild (cache census unchanged, 38 files). |
 
 ## Gate reports
 

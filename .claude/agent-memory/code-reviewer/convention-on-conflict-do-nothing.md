@@ -23,3 +23,9 @@ Rulings for `pg_insert(...).on_conflict_do_nothing(...)` in `packages/ingestion/
   is the accepted way to get rowcount off the `Result[Any]` that `session.execute` is typed to return.
 - Idempotency proof belongs in an _integration_ test against the real migrated schema (second
   insert returns 0), not a unit test — the constraint only exists in Postgres.
+- **2026-07 update: the predicted silent-drop DID fire** — the section parser emitted duplicate
+  `section_key`s (mid-sentence "Item N." matches) and DO NOTHING kept the stub, dropping the real
+  100k+ blocks for all 6 NVDA 10-Ks. Established convention: every DO NOTHING writer gets an
+  in-batch collision rejector (`_reject_in_batch_collisions`, `_reject_in_batch_section_collisions`)
+  that raises ValueError BEFORE any execute. Missing guard on a new DO NOTHING writer = Warning
+  minimum; Critical if a producer can plausibly emit in-batch duplicates.
