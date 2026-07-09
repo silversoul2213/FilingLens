@@ -72,9 +72,11 @@ mypy_path = [
     "packages/evals/src",
 ]
 
-# sentence-transformers ships no type stubs and is imported only on the live
-# path (BgeEmbedder.from_settings / the cross-encoder loader), never in unit
-# tests. Ignore its missing stubs rather than vendor incomplete ones.
+# sentence-transformers ships no type stubs AND is deferred (declared in the
+# `models` group, not installed by default), so its import is absent on the
+# default env — both are import-* errors this ignores. It is imported only on the
+# live path (BgeEmbedder.from_settings / the cross-encoder loader), never in unit
+# tests, so masking it here costs no real type coverage.
 [[tool.mypy.overrides]]
 module = ["sentence_transformers.*"]
 ignore_missing_imports = true
