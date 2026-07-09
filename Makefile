@@ -27,10 +27,10 @@ dev:
 	pnpm --filter web dev
 
 test-fast:
-	uv run pytest -m "not integration"
+	uv run pytest -m "not integration and not live"
 
 test:
-	uv run pytest --cov
+	uv run pytest --cov -m "not live"
 
 # Honest stub until apps/api has tests, then real pytest. The find patterns mirror
 # pytest's DEFAULT python_files (test_*.py / *_test.py); if pyproject ever overrides

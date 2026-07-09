@@ -93,6 +93,7 @@ testpaths = [
 addopts = "-ra --strict-markers --import-mode=importlib"
 markers = [
     "integration: needs Postgres/compose services (deselected by default)",
+    "live: needs the real bge models + a populated index; a go/no-go retrieval smoke, deselected by default and in CI (run explicitly with `-m live` after `make backfill`)",
 ]
 asyncio_mode = "auto"
 # Pin the default fixture loop scope explicitly: pytest-asyncio 1.x emits a
