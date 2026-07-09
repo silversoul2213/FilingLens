@@ -11,5 +11,7 @@ these; live EDGAR is only ever hit by the manual `make backfill`.
 
 | `aapl_10k_2023_excerpt.htm` | `https://www.sec.gov/Archives/edgar/data/320193/000032019323000106/aapl-20230930.htm` | 2026-07-08 | AAPL FY2023 10-K primary document (inline XBRL). Trimmed to a real prefix through Item 8 (dropping the financial-statement tables + exhibits tail) to keep the fixture ~470 KB instead of 1.5 MB. Exercises the section parser end-to-end (TOC + body Items 1–8, inline-XBRL stripping). |
 
+| `nvda_10k_2026.htm` | `https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/nvda-20260125.htm` | 2026-07-10 | NVDA fiscal-2026 10-K primary document (inline XBRL), **full, untrimmed** (~1.97 MB). The pathology it exercises spans the whole document — mid-sentence "Item 1A." cross-references, a repeated Risk-Factors summary header, and the financial statements presented under Part IV Item 15 — so a trim would not reproduce it. This is the acceptance fixture for the line-start section parser: the fix must recover ~330 k chars (nothing dropped), keep `item_7` = MD&A and `item_15` = the consolidated financial statements, and emit exactly one span per `section_key`. |
+
 When adding a fixture, record the exact source URL + date here, and keep values
 verbatim from SEC (do not hand-edit numbers).

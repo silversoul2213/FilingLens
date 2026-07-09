@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from ingestion.parser import (
+    _ORDINAL,
     ParsedSection,
     _body_item_starts,
     normalize_filing_html,
@@ -31,6 +32,20 @@ def _fixture_html() -> str:
 @functools.lru_cache(maxsize=1)
 def _sections() -> tuple[ParsedSection, ...]:
     return tuple(parse_sections(_fixture_html()))
+
+
+@functools.lru_cache(maxsize=1)
+def _nvda_html() -> str:
+    return (FIXTURES / "nvda_10k_2026.htm").read_text()
+
+
+@functools.lru_cache(maxsize=1)
+def _nvda_sections() -> tuple[ParsedSection, ...]:
+    return tuple(parse_sections(_nvda_html()))
+
+
+def _ordinal(section_key: str) -> float:
+    return _ORDINAL[section_key.removeprefix("item_").upper()]
 
 
 def test_parse_sections_finds_key_items_in_order() -> None:
@@ -102,3 +117,75 @@ def test_body_item_starts_without_toc_keeps_all_matches() -> None:
     # A filing with no TOC (single ascending run) — every header is a body header.
     matches = [(0, "1"), (100, "1A"), (200, "7")]
     assert _body_item_starts(matches) == matches
+
+
+# --- NVDA fiscal-2026 10-K: the parser must recover the full body -------------
+# NVDA's HTML fooled the naive `Item N.` regex: mid-sentence cross-references and
+# a repeated Risk-Factors summary header spawned duplicate, non-monotonic keys,
+# so `persist_sections` (ON CONFLICT DO NOTHING) kept the first stub of each key
+# and silently dropped the real 100k+ blocks. These specify the fixed behavior on
+# the full committed fixture; they FAIL on the pre-fix parser (dup keys, item_7 /
+# item_15 stubs) and must not perturb the AAPL tests above.
+
+
+def test_nvda_section_keys_are_unique() -> None:
+    keys = [s.section_key for s in _nvda_sections()]
+    assert len(keys) == len(set(keys)), f"duplicate section keys: {keys}"
+
+
+def test_nvda_sections_are_monotonic_and_contiguous() -> None:
+    sections = _nvda_sections()
+    ordinals = [_ordinal(s.section_key) for s in sections]
+    assert ordinals == sorted(set(ordinals))  # strictly increasing, no repeats
+    for earlier, later in zip(sections, sections[1:], strict=False):
+        assert earlier.char_start < earlier.char_end  # non-empty span
+        assert earlier.char_end == later.char_start  # contiguous, no overlap/gap
+
+
+def test_nvda_captures_the_full_body_nothing_dropped() -> None:
+    # Acceptance gate: the parser's own extraction covers the whole body (~330k),
+    # so once keys are unique nothing is dropped at persistence. Compare to the
+    # parser's OWN normalized text, not a peer-relative number.
+    normalized = normalize_filing_html(_nvda_html())
+    sections = _nvda_sections()
+    captured = sum(s.char_end - s.char_start for s in sections)
+    assert len(sections) == 22
+    assert captured == len(normalized) - sections[0].char_start
+    assert captured > 300_000  # a real 10-K body, not ~70k of stubs
+
+
+def test_nvda_mdna_lands_in_item_7() -> None:
+    item_7 = {s.section_key: s for s in _nvda_sections()}["item_7"]
+    assert "Management" in item_7.title
+    assert len(item_7.text) > 20_000  # the real MD&A, not a 221-char stub
+
+
+def test_nvda_financial_statements_land_in_item_15() -> None:
+    # NVDA presents its financial statements under Part IV Item 15 (its Item 8 is
+    # a cross-reference pointer); the parser must capture them faithfully there.
+    item_15 = {s.section_key: s for s in _nvda_sections()}["item_15"]
+    assert "Consolidated Balance Sheets" in item_15.text
+    assert "Report of Independent Registered" in item_15.text
+    assert len(item_15.text) > 50_000
+
+
+def test_nvda_item_8_is_the_cross_reference_pointer() -> None:
+    item_8 = {s.section_key: s for s in _nvda_sections()}["item_8"]
+    assert "Financial Statements and Supplementary Data" in item_8.text
+    assert len(item_8.text) < 1_000  # a pointer, not the statements themselves
+
+
+def test_mid_sentence_item_header_does_not_start_a_section() -> None:
+    # Only a header that STARTS its line is a section boundary; the same "Item 1A."
+    # string mid-sentence (a cross-reference) must not spawn a duplicate section.
+    html = (
+        "<html><body>"
+        "<p>Item 1. Business</p><p>We design GPUs.</p>"
+        "<p>Item 1A. Risk Factors</p>"
+        "<p>Our results can vary. As discussed in Item 1A. Risk Factors, "
+        "supply is a concern.</p>"
+        "<p>Item 7. Management's Discussion and Analysis</p><p>Revenue grew.</p>"
+        "</body></html>"
+    )
+    keys = [s.section_key for s in parse_sections(html)]
+    assert keys == ["item_1", "item_1a", "item_7"]
