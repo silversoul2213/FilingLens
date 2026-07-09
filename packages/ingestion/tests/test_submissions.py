@@ -13,7 +13,6 @@ from datetime import date
 from pathlib import Path
 
 from ingestion.submissions import ParsedFiling, discover_filings
-
 from ingestion.universe import company_for
 
 FIXTURES = Path(__file__).parent / "fixtures"
