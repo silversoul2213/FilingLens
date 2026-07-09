@@ -57,3 +57,44 @@ def test_settings_edgar_user_agent_overridable_from_env(
     settings = Settings(_env_file=None)
 
     assert settings.edgar_user_agent == "FilingLens research contact@example.com"
+
+
+def test_settings_retrieval_model_defaults_present(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://u:p@localhost:5432/db")
+    for var in (
+        "EMBEDDING_MODEL",
+        "EMBEDDING_DIMENSION",
+        "EMBEDDING_QUERY_INSTRUCTION",
+        "RERANKER_MODEL",
+        "RERANKER_MAX_LENGTH",
+    ):
+        monkeypatch.delenv(var, raising=False)
+
+    settings = Settings(_env_file=None)
+
+    # bge-small-en-v1.5 is the pinned CPU embedder; its 384-d width is the one
+    # value the chunks.embedding column + its migration are sized to, so it must
+    # not drift silently (a guard test in ingestion asserts the model matches).
+    assert settings.embedding_model == "BAAI/bge-small-en-v1.5"
+    assert settings.embedding_dimension == 384
+    # bge English v1.5 retrieval wants a query-side instruction prefix.
+    assert (
+        settings.embedding_query_instruction
+        == "Represent this sentence for searching relevant passages:"
+    )
+    assert settings.reranker_model == "BAAI/bge-reranker-base"
+    # The cross-encoder truncates (query, chunk) pairs past this many tokens.
+    assert settings.reranker_max_length == 512
+
+
+def test_settings_embedding_dimension_overridable_from_env(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://u:p@localhost:5432/db")
+    monkeypatch.setenv("EMBEDDING_DIMENSION", "768")
+
+    settings = Settings(_env_file=None)
+
+    assert settings.embedding_dimension == 768  # env override, int-coerced
