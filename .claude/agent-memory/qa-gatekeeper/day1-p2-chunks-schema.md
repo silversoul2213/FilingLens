@@ -1,0 +1,28 @@
+---
+name: day1-p2-chunks-schema
+description: Part-2 bge retrieval config + chunks pgvector/FTS schema review — three-way dim pin, the pre-existing test_backfill isolation FAIL from dev-data, and the unnecessary pgvector mypy override.
+metadata:
+  type: project
+---
+
+Part 2 (bge retrieval settings in `common/config.py` + `chunks` ORM/migration, reviewed at HEAD 90ac8ac on `main`, scope 4c66fb3..HEAD). Verdict: PASS with a pre-existing make-test failure attributed away + one non-blocking mypy-override note. See [[repo-review-patterns]], [[day1-t6-section-parser]].
+
+**TDD real:** Chunk/EMBEDDING_DIM absent from `git show 730c9f7:models.py`; retrieval settings absent from `git show 7e7939a:config.py` (both red on the assertion, not import — settings/models modules already existed). Test files byte-identical test-commit→feat-commit (`git diff 7e7939a..0bcb701 -- test_config.py` and `730c9f7..90ac8ac -- test_models.py` both EMPTY).
+
+**Live schema matches contract EXACTLY** (`docker exec filinglens-db-1 psql ... \d chunks`): vector(384), tsv = `generated always as (to_tsvector('english'::regconfig, text)) stored`, `ix_chunks_embedding_hnsw hnsw (embedding vector_cosine_ops) WITH (m=16, ef_construction=64)`, `ix_chunks_tsv_gin gin(tsv)`, both FKs (filings.id/sections.id), `uq_chunks_chunk_id` unique, all NOT NULL. alembic at head e9c657da9ea4, single linear head (down_revision 91ac6665bae5, no branch). Downgrade→upgrade round-trips clean (table drops, all 4 indexes rebuild). tsv Computed expr byte-matches model (models.py:153) ↔ migration (migration:62): `to_tsvector('english', text)` persisted=True.
+
+**Three-way dim pin GENUINELY BITES (4 in-place mutations, `git checkout` restore + pyc-clear each):**
+
+- EMBEDDING_DIM 384→768 → test_embedding_dim_matches_settings_default RED (assert 768==384). Pins the literal directly AND cross-checks settings.embedding_dimension==EMBEDDING_DIM.
+- column Vector(EMBEDDING_DIM)→Vector(768), literal unchanged → test_chunks_embedding_column_declares_pinned_dim RED (VECTOR(dim=768).dim != 384). This is why the column-dim test is separate from the literal test — catches a column-only drift.
+- Settings.embedding_dimension 384→512 → BOTH test_settings_retrieval_model_defaults_present (config leg) AND test_embedding_dim_matches_settings_default (ingestion cross-check) RED — the 3-way pin working.
+- embedding_model name change → test_settings_retrieval_model_defaults_present RED.
+  GAP (non-blocking): the migration's OWN hardcoded `_EMBEDDING_DIM=384`/vector(384) is NOT covered by any test — no test imports the migration. Drift between migration and models.py would only surface when a fresh DB is migrated then a chunk insert dimension-mismatches. The two Python legs (literal↔settings↔ORM-column) are guarded; the migration leg is comment-documented only. Acceptable (migration is an immutable snapshot; live \d chunks confirms it currently agrees) but note it.
+  WEAK TEST (non-blocking, NOT tautology): test_chunk_offsets_are_section_relative_span_columns only asserts the 4 column NAMES exist (`{char_start,char_end,section_id,filing_id} <= cols.keys()`) — name overclaims "section_relative" but body is a presence check. Section-relativity is a chunk-GENERATION property (Track B), unverifiable by a schema test. Would fail if a column were dropped, so not vacuous.
+
+**PRE-EXISTING BLOCKER on `make test` — NOT this diff, do not attribute to Part 2:**
+`test_backfill_persists_and_is_idempotent` FAILS `assert 0 == 2` (first_filings==0). ROOT CAUSE: the shared dev `filinglens` DB has 28 committed filings from an earlier `make backfill` (matches day1-track-a-ingestion memory: 28 filings/56k facts/595 sections). The fixture AAPL accessions (…23-000106, …24-000123) already exist as committed rows, so persist_filings' ON CONFLICT DO NOTHING inserts 0 NEW → assert 0==2. The `db_session` savepoint fixture (join_transaction_mode="create_savepoint" + outer rollback) isolates the test's WRITES but does NOT hide pre-existing COMMITTED dev rows visible to the connection. PROVEN pre-existing: identical `assert 0 == 2` failure at diff base 4c66fb3 (fresh worktree + uv sync); test_backfill.py is NOT in the 4c66fb3..HEAD diff. So `make test` RED here is a dirty-dev-DB artifact, green on a clean/CI DB. LESSON: before running `make test` locally, check `SELECT count(*) FROM filings` — if the dev backfill has been run, ON-CONFLICT-counting idempotency tests will false-FAIL; CI uses an ephemeral DB so it's green there. This is a latent test-design fragility (idempotency test assumes an empty DB) worth a human note but not a Part-2 blocker.
+
+**pgvector mypy override is UNNECESSARY (non-blocking hygiene):** pyproject.toml `[[tool.mypy.overrides]] module=["pgvector.*"] ignore_missing_imports=true` with comment "pgvector ships partial hints… ignore its missing stubs". But pgvector 0.5.0 SHIPS `py.typed` (verified: `.venv/.../pgvector/py.typed` exists). Removing the override → `make typecheck` STILL passes (mypy clean, 35 src files). So the override masks nothing today and its justification is factually wrong; it could silently hide FUTURE real pgvector type errors. Recommend removing it. Not a gate failure (it's a config override, not an in-code `# type: ignore`; no threshold moved → no METRICS changelog needed).
+
+**Offline discipline OK:** importing ingestion.models pulls pgvector but NO torch/sentence_transformers/transformers/numpy/scipy (verified via sys.modules diff). Heavy models stay on the live/backfill path. NO suppressions in diff. NO network. test-fast 153 passed/6 deselected 1.0s offline. lint ✓, typecheck ✓ (both runs). Full `make test` coverage (when it ran) 97.22% ≥ 85. Tree pristine after all mutations (git status clean).
