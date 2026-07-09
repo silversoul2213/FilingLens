@@ -90,13 +90,20 @@ async def fetch_and_parse_company(
 
 
 async def _load_sections(
-    fetcher: TextFetcher, session: AsyncSession, filings: Sequence[ParsedFiling]
+    fetcher: TextFetcher,
+    session: AsyncSession,
+    filings: Sequence[ParsedFiling],
+    *,
+    rebuild: bool = False,
 ) -> int:
     """Fetch each filing's HTML, parse its sections, and persist them.
 
     Each filing loads inside its own savepoint, so a parse failure, a missing doc,
     or a fail-closed duplicate-key rejection rolls back just that filing and the
-    rest still load — no half-written filing.
+    rest still load — no half-written filing. On ``rebuild`` the filing's old
+    chunks + sections are deleted inside that same savepoint, and only AFTER its
+    HTML re-parsed successfully — a failed re-parse must roll back to the
+    filing's previous sections, never commit a bare deletion.
     """
     ids = await filing_ids_by_accession(session, [f.accession_number for f in filings])
     total = 0
@@ -108,6 +115,9 @@ async def _load_sections(
             async with session.begin_nested():
                 html = await fetcher.get_text(filing.primary_doc_url)
                 sections = parse_sections(html)
+                if rebuild:  # parse succeeded — now it is safe to drop the old rows
+                    await delete_chunks_for_filing(session, filing_id)
+                    await delete_sections_for_filing(session, filing_id)
                 inserted = await persist_sections(session, filing_id, sections)
         except (ValueError, KeyError) as exc:  # parse failed / doc missing / dup key
             _log.warning(
@@ -118,20 +128,6 @@ async def _load_sections(
             continue
         total += inserted
     return total
-
-
-async def _drop_sections_and_chunks(
-    session: AsyncSession, filings: Sequence[ParsedFiling]
-) -> None:
-    """Delete each filing's chunks then sections (children first — the FK is ON
-    DELETE RESTRICT) so ``--rebuild-sections`` can re-parse from a clean slate."""
-    ids = await filing_ids_by_accession(session, [f.accession_number for f in filings])
-    for filing in filings:
-        filing_id = ids.get(filing.accession_number)
-        if filing_id is None:
-            continue
-        await delete_chunks_for_filing(session, filing_id)
-        await delete_sections_for_filing(session, filing_id)
 
 
 async def _load_chunks(
@@ -210,9 +206,11 @@ async def backfill(
 ) -> dict[str, BackfillCounts]:
     """Fetch/parse/persist each company; return (filings, facts, sections, chunks).
 
-    ``rebuild_sections`` drops each filing's sections + chunks first, then
-    re-parses (from the EDGAR cache) and re-embeds — the path to repair a stale or
-    partial sectioning. It implies a chunk rebuild (the section text changed).
+    ``rebuild_sections`` re-parses each filing's HTML (via ``fetcher`` — the EDGAR
+    cache when the docs were fetched before, a sanctioned live fetch on a miss),
+    replaces its sections, and re-embeds; the delete happens only after that
+    filing's parse succeeded, inside its savepoint. It implies a chunk rebuild
+    (the section text changed) — the path to repair a stale/partial sectioning.
     """
     results: dict[str, BackfillCounts] = {}
     for company in companies:
@@ -224,9 +222,9 @@ async def backfill(
         )
         n_filings = await persist_filings(session, filings)
         n_facts = await persist_facts(session, facts)
-        if rebuild_sections:
-            await _drop_sections_and_chunks(session, filings)
-        n_sections = await _load_sections(fetcher, session, filings)
+        n_sections = await _load_sections(
+            fetcher, session, filings, rebuild=rebuild_sections
+        )
         n_chunks = await _load_chunks(
             session, filings, embedder, rebuild=rebuild_chunks or rebuild_sections
         )

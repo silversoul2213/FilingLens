@@ -219,8 +219,9 @@ async def delete_chunks_for_filing(session: AsyncSession, filing_id: int) -> int
 async def delete_sections_for_filing(session: AsyncSession, filing_id: int) -> int:
     """Delete a filing's sections (the rebuild-sections path); return the count.
 
-    chunks.section_id FKs sections with ON DELETE RESTRICT, so callers must delete
-    the filing's chunks first (delete_chunks_for_filing).
+    The chunks.section_id FK blocks deleting a section that still has chunks
+    (no ``ondelete`` ⇒ Postgres NO ACTION), so callers must delete the filing's
+    chunks first (delete_chunks_for_filing).
     """
     result = await session.execute(
         delete(Section).where(Section.filing_id == filing_id)

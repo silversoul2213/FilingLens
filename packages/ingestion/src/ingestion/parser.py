@@ -18,9 +18,13 @@ from __future__ import annotations
 
 import re
 import warnings
+from collections import Counter
 from dataclasses import dataclass
 
+import structlog
 from bs4 import BeautifulSoup, XMLParsedAsHTMLWarning
+
+_log = structlog.get_logger(__name__)
 
 # 10-K item ordinals (letters are sub-items) — used to detect the TOC → body
 # reset. Modern filings embed inline XBRL and are XHTML, but the lenient HTML
@@ -84,12 +88,20 @@ def parse_sections(html: str) -> list[ParsedSection]:
     if not starts:
         raise ValueError("no Item sections found in filing HTML — parser failed")
 
-    # A filing may reprint a header before the section proper (e.g. a "Risk
-    # Factors Summary" repeating "Item 1A. Risk Factors" ahead of the real block).
-    # Keep the LAST line-start occurrence of each key so the body — not the short
-    # preamble — wins, then order by position: exactly one span per section_key,
-    # which is what persistence's (filing_id, section_key) uniqueness expects.
+    # Collapse any duplicate key inside the body run to its LAST occurrence, so a
+    # header reprinted before the section proper (a "Risk Factors Summary"
+    # restating "Item 1A." ahead of the real block) resolves to the real body and
+    # the preamble is absorbed by the previous section. The TOC skip already
+    # removes the TOC copies, so on the pinned universe this never fires — it is
+    # logged when it does. Result: one span per section_key, which is what
+    # persistence's (filing_id, section_key) uniqueness expects.
     last_start_by_key = {key: start for start, key in starts}
+    if len(last_start_by_key) != len(starts):
+        counts = Counter(key for _, key in starts)
+        _log.info(
+            "duplicate_item_headers_collapsed",
+            keys=sorted(k for k, n in counts.items() if n > 1),
+        )
     ordered = sorted((start, key) for key, start in last_start_by_key.items())
 
     sections: list[ParsedSection] = []
@@ -110,16 +122,29 @@ def parse_sections(html: str) -> list[ParsedSection]:
 
 
 def _validate_sections(sections: list[ParsedSection]) -> None:
-    """Fail closed unless the sections are a clean cover: one span per key,
-    strictly increasing item ordinals, contiguous and non-overlapping. A
-    violation means header detection was fooled; aborting the ingest is safer than
-    persisting a mangled or lossy sectioning (the failure mode this parser fixes,
-    where ON CONFLICT DO NOTHING silently dropped the large real blocks).
+    """Fail closed unless the sections are a clean cover: starts at Item 1, one
+    span per key, strictly increasing item ordinals, contiguous and
+    non-overlapping. A violation means header detection was fooled; aborting the
+    ingest is safer than persisting a mangled or lossy sectioning (the failure
+    mode this parser fixes, where ON CONFLICT DO NOTHING silently dropped the
+    large real blocks).
     """
     keys = [s.section_key for s in sections]
     if len(keys) != len(set(keys)):
         raise ValueError(f"duplicate section keys after parse: {keys}")
+    # Every 10-K body opens with Item 1 (it is the form). Anything else means the
+    # TOC/body boundary was misidentified — e.g. a filing with no TOC where a
+    # late line-start cross-reference's ordinal drop was taken for the TOC→body
+    # reset, silently discarding every item before it.
+    if sections and sections[0].section_key != "item_1":
+        raise ValueError(
+            f"body does not start at Item 1: {sections[0].section_key} — "
+            "the TOC/body boundary was likely misidentified"
+        )
     for earlier, later in zip(sections, sections[1:], strict=False):
+        # Contiguity holds by construction for parse_sections' own output (spans
+        # are sliced between consecutive starts); the check guards other callers
+        # and any future reordering of the dedup step.
         if earlier.char_end != later.char_start:
             raise ValueError("parsed sections are not contiguous / non-overlapping")
         earlier_ord = _ORDINAL[earlier.section_key.removeprefix("item_").upper()]
