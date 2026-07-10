@@ -12,9 +12,15 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from api.db import build_engine, make_sessionmaker
+from api.db import (
+    build_engine,
+    build_sync_engine,
+    make_sessionmaker,
+    make_sync_sessionmaker,
+)
 from api.errors import register_exception_handlers
 from api.middleware import RequestIdMiddleware
+from api.routers.ask import router as ask_router
 from api.routers.health import router as health_router
 from common.config import get_settings
 from common.logging import configure_logging
@@ -35,11 +41,16 @@ DEFAULT_DEV_ORIGINS: tuple[str, ...] = (
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
     engine = build_engine(settings.database_url)
+    # Same database, sync psycopg driver: the /ask retrieval pipeline is
+    # synchronous by design and runs on worker threads (api/repos/retrieval.py).
+    sync_engine = build_sync_engine(settings.database_url)
     app.state.sessionmaker = make_sessionmaker(engine)
+    app.state.sync_sessionmaker = make_sync_sessionmaker(sync_engine)
     try:
         yield
     finally:
         await engine.dispose()
+        sync_engine.dispose()
 
 
 def create_app(cors_origins: Sequence[str] = DEFAULT_DEV_ORIGINS) -> FastAPI:
@@ -58,4 +69,5 @@ def create_app(cors_origins: Sequence[str] = DEFAULT_DEV_ORIGINS) -> FastAPI:
     )
     register_exception_handlers(app)
     app.include_router(health_router)
+    app.include_router(ask_router)
     return app
