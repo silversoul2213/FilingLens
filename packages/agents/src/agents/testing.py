@@ -47,11 +47,13 @@ class ScriptedAnswerModel:
 class GroundedExtractiveAnswerModel:
     """Answers ONLY from the prompt it is given — the non-circular e2e fake.
 
-    Scans the rendered ``<context>`` blocks in rank order, quotes the first
-    comma-grouped figure it finds, and cites the block it came from; with no
-    figure in evidence it emits the abstain sentinel. An e2e assertion like
-    "the answer contains 383,285" therefore passes only if retrieval actually
-    surfaced that chunk into the context.
+    Scans the rendered ``<context>`` blocks in rank order and echoes EVERY
+    comma-grouped figure from the first figure-bearing block, citing that block;
+    with no figure in evidence it emits the abstain sentinel. Real filing chunks
+    hold whole financial tables, so echoing only the first figure would make
+    the assertion target ("the answer contains 383,285") depend on table cell
+    order; echoing all of them keeps the property honest — a figure can appear
+    in the answer only if retrieval actually surfaced a chunk containing it.
     """
 
     def __init__(self, *, model: str = "claude-haiku-4-5") -> None:
@@ -62,9 +64,9 @@ class GroundedExtractiveAnswerModel:
         self.calls.append((system, user))
         text = "INSUFFICIENT_EVIDENCE"
         for tag, block_text in _BLOCK_RE.findall(user):
-            figure = _FIGURE_RE.search(block_text)
-            if figure:
-                text = f"The filing reports {figure.group(0)}. [{tag}]"
+            figures = list(dict.fromkeys(_FIGURE_RE.findall(block_text)))
+            if figures:
+                text = f"The filing reports {', '.join(figures)}. [{tag}]"
                 break
         return ModelReply(
             text=text,
