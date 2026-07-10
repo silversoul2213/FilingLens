@@ -8,11 +8,11 @@ dropped; zero surviving claims means abstention.
 
 from __future__ import annotations
 
-from agents.citations import resolve_answer
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from agents.context import build_context
+from agents.citations import resolve_answer
+from agents.context import build_context, citation_tag
 from common.retrieval_types import Chunk, RetrievedChunk
 
 AAPL_TAG = "0000320193-23-000106:item_7:3"
@@ -274,3 +274,17 @@ def test_parser_is_total_on_arbitrary_model_text(raw: str) -> None:
         assert result.claims
     else:
         assert result.claims == () and result.citations == ()
+
+
+def test_uppercase_section_key_in_source_chunk_still_resolves() -> None:
+    # The validation index must be keyed on the same normalized form the parser
+    # repairs model tags into — otherwise a source chunk with an uppercase
+    # section key would silently drop every valid citation for it.
+    upper = _property_chunk("0000320193-23-000106", "ITEM_8", 0)
+    by_tag = dict(build_context([upper], max_chunks=8).by_tag)
+    tag = citation_tag(upper.chunk)
+
+    result = resolve_answer(f"Revenue was $1,000 million. [{tag}]", by_tag)
+
+    assert result.status == "answered"
+    assert result.citations[0].section_key == "ITEM_8"  # source-faithful payload
