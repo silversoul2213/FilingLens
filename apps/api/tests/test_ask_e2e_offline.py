@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import AsyncIterator
+from collections.abc import Iterator
 from contextlib import nullcontext
 from pathlib import Path
 from typing import Any, cast
@@ -57,9 +57,7 @@ def _token_overlap_scorer(query: str, text: str) -> float:
 
 
 @pytest.fixture
-def e2e_client(
-    app: FastAPI, client: httpx.AsyncClient
-) -> AsyncIterator[httpx.AsyncClient]:
+def e2e_client(app: FastAPI, client: httpx.AsyncClient) -> Iterator[httpx.AsyncClient]:
     chunks = _load_chunks()
     searcher = InMemoryHybridSearcher(chunks, FakeEmbedder(dimension=64))
     reranker = CrossEncoderReranker(_token_overlap_scorer)
