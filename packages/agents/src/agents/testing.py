@@ -47,13 +47,13 @@ class ScriptedAnswerModel:
 class GroundedExtractiveAnswerModel:
     """Answers ONLY from the prompt it is given — the non-circular e2e fake.
 
-    Scans the rendered ``<context>`` blocks in rank order and echoes EVERY
-    comma-grouped figure from the first figure-bearing block, citing that block;
-    with no figure in evidence it emits the abstain sentinel. Real filing chunks
-    hold whole financial tables, so echoing only the first figure would make
-    the assertion target ("the answer contains 383,285") depend on table cell
-    order; echoing all of them keeps the property honest — a figure can appear
-    in the answer only if retrieval actually surfaced a chunk containing it.
+    Emits one cited sentence per figure-bearing ``<context>`` block, echoing
+    every comma-grouped figure in that block; with no figure anywhere it emits
+    the abstain sentinel. An assertion like "the answer contains 383,285 and a
+    citation whose quote carries it" is therefore exactly the retrieval
+    property lifted through /ask: it holds iff retrieval put a chunk containing
+    that figure into the context. Echoing all blocks/figures (not just the
+    first) keeps the property independent of rank order and table cell order.
     """
 
     def __init__(self, *, model: str = "claude-haiku-4-5") -> None:
@@ -62,12 +62,12 @@ class GroundedExtractiveAnswerModel:
 
     async def generate(self, *, system: str, user: str) -> ModelReply:
         self.calls.append((system, user))
-        text = "INSUFFICIENT_EVIDENCE"
+        sentences = []
         for tag, block_text in _BLOCK_RE.findall(user):
             figures = list(dict.fromkeys(_FIGURE_RE.findall(block_text)))
             if figures:
-                text = f"The filing reports {', '.join(figures)}. [{tag}]"
-                break
+                sentences.append(f"The filing reports {', '.join(figures)}. [{tag}]")
+        text = " ".join(sentences) if sentences else "INSUFFICIENT_EVIDENCE"
         return ModelReply(
             text=text,
             model=self._model,
