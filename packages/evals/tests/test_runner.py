@@ -12,6 +12,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+
+from evals.golden import GoldenItem
 from evals.runner import (
     AskOutcome,
     Citation,
@@ -20,8 +22,6 @@ from evals.runner import (
     render_report,
     run_golden,
 )
-
-from evals.golden import GoldenItem
 
 
 def make_items() -> tuple[GoldenItem, ...]:

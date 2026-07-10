@@ -11,10 +11,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from evals.cli import main
-from evals.corpus import fetch_corpus_accessions
 
 from common.config import Settings
+from evals.cli import main
+from evals.corpus import fetch_corpus_accessions
 
 ACCESSION_RE = re.compile(r"\d{10}-\d{2}-\d{6}")
 

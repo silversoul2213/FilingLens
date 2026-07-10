@@ -1,0 +1,102 @@
+"""Eval CLI: ``evals validate`` and ``evals run`` (replay mode).
+
+Fail-closed by design: any golden defect or replay gap prints every error to
+stderr and exits 1. ``run`` never calls live models — it replays recorded
+outcomes; the live path is a later, deliberate, human-triggered addition
+(``make eval-full``).
+"""
+
+import argparse
+import asyncio
+import subprocess
+import sys
+from collections import Counter
+from collections.abc import Sequence
+from pathlib import Path
+
+from common.config import get_settings
+from evals.corpus import fetch_corpus_accessions
+from evals.golden import GoldenValidationError, verify_accessions_in_corpus
+from evals.loader import load_golden
+from evals.runner import ReplayAnswerer, ReplayError, render_report, run_golden
+
+
+def _git_sha() -> str:
+    try:
+        proc = subprocess.run(
+            ["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True
+        )
+    except (OSError, subprocess.CalledProcessError):
+        return "unknown"
+    return proc.stdout.strip()
+
+
+def _cmd_validate(args: argparse.Namespace) -> int:
+    items = load_golden(Path(args.golden))
+    if args.check_corpus:
+        accessions = asyncio.run(fetch_corpus_accessions(get_settings().database_url))
+        verify_accessions_in_corpus(items, accessions)
+    counts = Counter(item.answer_type for item in items)
+    print(
+        f"OK: n={len(items)} (numeric={counts['numeric']} "
+        f"comparative={counts['comparative']} "
+        f"unanswerable={counts['unanswerable']})"
+    )
+    return 0
+
+
+def _cmd_run(args: argparse.Namespace) -> int:
+    items = load_golden(Path(args.golden))
+    answerer = ReplayAnswerer.from_jsonl(Path(args.replay))
+    run = asyncio.run(
+        run_golden(
+            items,
+            answerer,
+            mode="replay",
+            git_sha=args.git_sha or _git_sha(),
+            model_ids=answerer.model_ids,
+            prompt_hashes=answerer.prompt_hashes,
+        )
+    )
+    print(render_report(run), end="")
+    if args.out:
+        Path(args.out).write_text(
+            "".join(result.model_dump_json() + "\n" for result in run.results),
+            encoding="utf-8",
+        )
+    return 0
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="evals")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    validate = sub.add_parser(
+        "validate", help="fail-closed validation of a golden JSONL file"
+    )
+    validate.add_argument("golden", help="path to the golden JSONL file")
+    validate.add_argument(
+        "--check-corpus",
+        action="store_true",
+        help="also verify every cited accession is a filing in the corpus "
+        "(read-only SELECT; needs DATABASE_URL)",
+    )
+
+    run = sub.add_parser(
+        "run", help="run the golden set against a recorded replay (offline)"
+    )
+    run.add_argument("--golden", required=True, help="path to the golden JSONL file")
+    run.add_argument(
+        "--replay", required=True, help="path to the recorded outcomes JSONL"
+    )
+    run.add_argument("--out", help="write per-item results JSONL here")
+    run.add_argument("--git-sha", help="override the git SHA recorded in the report")
+
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "validate":
+            return _cmd_validate(args)
+        return _cmd_run(args)
+    except (GoldenValidationError, ReplayError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 1

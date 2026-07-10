@@ -417,11 +417,19 @@ name = "evals"
 version = "0.1.0"
 source = { editable = "packages/evals" }
 dependencies = [
+    { name = "asyncpg" },
+    { name = "common" },
     { name = "pydantic" },
+    { name = "sqlalchemy", extra = ["asyncio"] },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "pydantic", specifier = ">=2" }]
+requires-dist = [
+    { name = "asyncpg", specifier = ">=0.29" },
+    { name = "common", editable = "packages/common" },
+    { name = "pydantic", specifier = ">=2" },
+    { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2" },
+]
 
 [[package]]
 name = "fastapi"

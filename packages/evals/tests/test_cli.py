@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+
 from evals.cli import main
 
 VALID_ITEMS: list[dict[str, Any]] = [
