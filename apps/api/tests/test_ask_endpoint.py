@@ -12,10 +12,11 @@ import pytest
 from fastapi import FastAPI
 
 from agents.answer_types import AnswerResult, Citation, Claim
-from api.deps import get_answer_service
+from api.deps import get_answer_service, get_retriever
 from api.errors import ModelUnavailableError
 from api.services.ask import AskMeta, AskOutcome
-from common.retrieval_types import SearchFilters
+from common.config import Settings
+from common.retrieval_types import RetrievedChunk, SearchFilters
 
 _QUESTION = "What was Apple's revenue in fiscal 2023?"
 
@@ -230,3 +231,35 @@ def test_openapi_registers_the_ask_contract(app: FastAPI) -> None:
     ok_schema = post["responses"]["200"]["content"]["application/json"]["schema"]
     assert ok_schema["$ref"].endswith("AskResponse")
     assert "AskResponse" in schema["components"]["schemas"]
+
+
+class _NullRetriever:
+    """Never reached: get_answer_model fails closed before any retrieval."""
+
+    async def retrieve(
+        self, query: str, filters: SearchFilters, k: int
+    ) -> list[RetrievedChunk]:
+        raise AssertionError("retrieval must not run when the model key is missing")
+
+
+async def test_keyless_ask_fails_closed_with_503_envelope(
+    app: FastAPI, client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The real provider chain minus the DB: get_answer_model is NOT overridden,
+    # so this exercises the advertised default — /ask returns the 503 envelope
+    # until ANTHROPIC_API_KEY is configured (and an AppError raised inside a
+    # dependency still reaches the envelope handler).
+    keyless = Settings(
+        _env_file=None,
+        database_url="postgresql+asyncpg://u:p@localhost:5432/db",
+        anthropic_api_key=None,
+    )
+    monkeypatch.setattr("api.deps.get_settings", lambda: keyless)
+    app.dependency_overrides[get_retriever] = lambda: _NullRetriever()
+
+    resp = await client.post("/ask", json={"question": _QUESTION})
+
+    assert resp.status_code == 503
+    body = resp.json()
+    assert body["error"]["code"] == "answer_model_unavailable"
+    assert body["error"]["request_id"]
