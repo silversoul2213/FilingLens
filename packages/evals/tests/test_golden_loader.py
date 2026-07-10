@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+
 from evals.golden import GoldenValidationError
 from evals.loader import dump_golden, load_golden
 

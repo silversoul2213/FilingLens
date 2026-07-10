@@ -9,13 +9,14 @@ gold answers.
 from typing import Any
 
 import pytest
+from pydantic import ValidationError
+
 from evals.golden import (
     GoldenItem,
     GoldenValidationError,
     validate_items,
     verify_accessions_in_corpus,
 )
-from pydantic import ValidationError
 
 
 def numeric_item(**overrides: Any) -> dict[str, Any]:
