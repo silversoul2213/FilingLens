@@ -103,7 +103,10 @@ async def test_live_nvda_fy2026_revenue_surfaces_item_15_financials(
     cited = [c for c in outcome.result.citations if "215,938" in c.quote]
     assert cited, "the figure must come from a cited chunk"
     assert cited[0].filing_accession == NVDA_ACCESSION
-    assert cited[0].section_key in {"item_8", "item_15"}
+    # Strict on purpose: in this filing the statements live under item_15 and
+    # item_8 is a 206-char pointer that cannot carry the revenue table. If the
+    # parser regression returned, this must fail — do not loosen back to a set.
+    assert cited[0].section_key == "item_15"
 
 
 async def test_live_unanswerable_fiscal_year_abstains(

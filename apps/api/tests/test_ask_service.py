@@ -14,14 +14,14 @@ from types import TracebackType
 from typing import cast
 
 import pytest
-from agents.testing import ScriptedAnswerModel
-from api.repos.retrieval import ThreadpoolRetriever, build_sync_pipeline
-from api.services.ask import AnswerService
 from sqlalchemy.orm import Session
 from structlog.testing import capture_logs
 
 from agents.synthesizer import AnswerModelConfigError, AnswerModelUpstreamError
+from agents.testing import ScriptedAnswerModel
 from api.errors import ModelUnavailableError, UpstreamModelError
+from api.repos.retrieval import ThreadpoolRetriever, build_sync_pipeline
+from api.services.ask import AnswerService
 from common.retrieval_types import Chunk, RetrievedChunk, SearchFilters
 
 AAPL_TAG = "0000320193-23-000106:item_7:3"
@@ -170,7 +170,10 @@ async def test_sync_search_runs_off_the_event_loop_thread() -> None:
     assert searcher.thread_id != threading.get_ident()  # not awaited on the loop
 
 
-async def test_search_and_rerank_share_one_threadpool_hop() -> None:
+async def test_search_and_rerank_run_on_the_same_worker_thread() -> None:
+    # NOTE: this pins co-location, not hop count — anyio reuses idle worker
+    # threads, so a two-hop pipeline could land on the same thread. The
+    # off-loop guarantee is carried by the test above.
     searcher = ThreadRecordingSearcher([_rc()])
     reranker = ThreadRecordingReranker()
 
