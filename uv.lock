@@ -114,12 +114,15 @@ name = "api"
 version = "0.1.0"
 source = { editable = "apps/api" }
 dependencies = [
+    { name = "agents" },
     { name = "alembic" },
     { name = "asyncpg" },
     { name = "common" },
     { name = "fastapi" },
     { name = "ingestion" },
+    { name = "psycopg", extra = ["binary"] },
     { name = "pydantic" },
+    { name = "retrieval" },
     { name = "sqlalchemy", extra = ["asyncio"] },
     { name = "structlog" },
     { name = "uvicorn", extra = ["standard"] },
@@ -127,12 +130,15 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "agents", editable = "packages/agents" },
     { name = "alembic", specifier = ">=1.13" },
     { name = "asyncpg", specifier = ">=0.29" },
     { name = "common", editable = "packages/common" },
     { name = "fastapi", specifier = ">=0.115" },
     { name = "ingestion", editable = "packages/ingestion" },
+    { name = "psycopg", extras = ["binary"], specifier = ">=3" },
     { name = "pydantic", specifier = ">=2" },
+    { name = "retrieval", editable = "packages/retrieval" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2" },
     { name = "structlog", specifier = ">=24" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.30" },

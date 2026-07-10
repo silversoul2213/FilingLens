@@ -13,8 +13,15 @@ dependencies = [
     "pydantic>=2",
     "common",
     "ingestion",
+    "agents",
+    "retrieval",
+    "psycopg[binary]>=3",
 ]
 
 [build-system]
 requires = ["uv_build>=0.11,<0.12"]
 build-backend = "uv_build"
+
+[tool.uv.sources]
+agents = { workspace = true }
+retrieval = { workspace = true }

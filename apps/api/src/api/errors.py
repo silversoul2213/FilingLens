@@ -36,6 +36,20 @@ class NotFoundError(AppError):
     http_status = 404
 
 
+class ModelUnavailableError(AppError):
+    """The answer model is unconfigured/misconfigured — an operator must fix it."""
+
+    code = "answer_model_unavailable"
+    http_status = 503
+
+
+class UpstreamModelError(AppError):
+    """The answer model failed transiently upstream; the client may retry."""
+
+    code = "upstream_model_error"
+    http_status = 502
+
+
 class ErrorBody(BaseModel):
     code: str
     message: str
