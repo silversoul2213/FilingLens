@@ -9,3 +9,4 @@
 - [Day-1 P5 chunk+embed backfill](day1-p5-chunk-embed-backfill.md) — _load_chunks/persist_chunks/rebuild PASS; the dirty-dev-DB fail is FIXED, make test fully green; _purge_aapl proven legit-hermetic (not weakening); 3 guards + real-DB round-trip bite.
 - [Day-1 P6 live smokes](day1-p6-live-smokes.md) — AAPL FY2023 revenue + offset round-trip go/no-go PASS; the "rebase" round-trip asserts are algebraic tautologies (dressing), line 96 s_text-slice + accession pin carry weight; live-marker wiring correct.
 - [Day-1 NVDA section fix](day1-nvda-section-fix.md) — FAIL then remediation PASS (991e8a8+451587f): mutants B/C/D + outside-savepoint rebuild all killed; equivalent-mutant caveat (delete-inside-savepoint survives, correctly). Always run call-site-unwiring mutants.
+- [Day-2 /ask fast-path](day2-ask-fastpath.md) — FAIL→remediation PASS; RED-first proven via worktree PYTHONPATH shadow; symmetric-normalization fixes need BOTH-direction tests (identity mutant).
