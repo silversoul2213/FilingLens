@@ -8,6 +8,7 @@ confusing runtime error deep in a request.
 
 from functools import lru_cache
 
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -63,6 +64,19 @@ class Settings(BaseSettings):
     # are truncated, so the reranker guards against silently dropping a chunk's
     # tail past this length.
     reranker_max_length: int = 512
+
+    # Fast-path /ask answerer — consumed by packages/agents + apps/api. The API
+    # key defaults to None so everything except /ask constructs Settings keyless;
+    # /ask fails closed (503) until ANTHROPIC_API_KEY is set in .env. SecretStr:
+    # a stray repr/log shows '**********', never the key.
+    anthropic_api_key: SecretStr | None = None
+    answer_model: str = "claude-haiku-4-5"
+    # candidate_k chunks come back from hybrid search; the cross-encoder keeps
+    # top_k; at most max_context_chunks are rendered into the prompt.
+    answer_top_k: int = 8
+    answer_candidate_k: int = 50
+    answer_max_tokens: int = 1024
+    answer_max_context_chunks: int = 8
 
 
 @lru_cache
