@@ -257,3 +257,37 @@ class TestCorpusCheck:
 
         assert "gq-001" in str(excinfo.value)
         assert "gq-002" in str(excinfo.value)
+
+
+class TestReviewHardening:
+    """Findings from the eval-auditor + code-reviewer pass (pre-promotion)."""
+
+    def test_unicode_digit_id_rejected(self) -> None:
+        with pytest.raises(ValidationError, match="id"):
+            GoldenItem.model_validate(numeric_item(id="gq-００１"))
+
+    def test_unicode_digit_accession_rejected(self) -> None:
+        with pytest.raises(ValidationError, match="accession"):
+            GoldenItem.model_validate(numeric_item(accession="000000000１-24-000001"))
+
+    def test_placeholder_question_rejected(self) -> None:
+        with pytest.raises(ValidationError, match="question"):
+            GoldenItem.model_validate(numeric_item(question="TODO"))
+
+    def test_duplicate_question_text_rejected(self) -> None:
+        items = [
+            GoldenItem.model_validate(numeric_item()),
+            GoldenItem.model_validate(numeric_item(id="gq-004")),
+        ]
+
+        with pytest.raises(GoldenValidationError, match="duplicate question"):
+            validate_items(items)
+
+    def test_json_number_expected_value_rejected_must_be_string(self) -> None:
+        """Pins 'money is Decimal, never float': a JSON number must not coerce."""
+        with pytest.raises(ValidationError, match="expected_value"):
+            GoldenItem.model_validate(numeric_item(expected_value=123456000000.07))
+
+    def test_json_number_tolerance_rejected_must_be_string(self) -> None:
+        with pytest.raises(ValidationError, match="tolerance"):
+            GoldenItem.model_validate(numeric_item(tolerance=0))

@@ -201,15 +201,18 @@ class TestReport:
 
         assert "n=3" in report
         for slice_name in ("numeric", "comparative", "unanswerable"):
-            (line,) = [ln for ln in report.splitlines() if slice_name in ln]
+            (line,) = [
+                ln for ln in report.splitlines() if ln.lstrip().startswith(slice_name)
+            ]
             assert "n=1" in line
 
     async def test_abstention_counted_per_slice(self) -> None:
         report = await self._run()
 
-        (line,) = [ln for ln in report.splitlines() if "unanswerable" in ln]
+        lines = report.splitlines()
+        (line,) = [ln for ln in lines if ln.lstrip().startswith("unanswerable")]
         assert "abstained=1" in line
-        (line,) = [ln for ln in report.splitlines() if "numeric" in ln]
+        (line,) = [ln for ln in lines if ln.lstrip().startswith("numeric")]
         assert "abstained=0" in line
 
     async def test_provenance_fields_present(self) -> None:

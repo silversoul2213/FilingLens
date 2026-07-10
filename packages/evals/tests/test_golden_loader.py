@@ -144,3 +144,29 @@ class TestRoundTrip:
         items = load_golden(golden)
 
         assert [i.id for i in items] == ["gq-002", "gq-001"]
+
+    def test_non_ascii_question_round_trips(self, tmp_path: Path) -> None:
+        item = {
+            **VALID_NUMERIC,
+            "question": "What was Zzzz Corp's café segment revenue in FY2024?",
+        }
+        golden = write_jsonl(tmp_path / "golden.jsonl", [item])
+
+        items = load_golden(golden)
+
+        assert "café" in items[0].question
+        assert "café" in dump_golden(items)
+
+
+class TestReviewHardening:
+    """Findings from the eval-auditor pass (pre-promotion)."""
+
+    def test_duplicate_json_key_in_line_rejected(self, tmp_path: Path) -> None:
+        raw = json.dumps(VALID_NUMERIC).replace(
+            '"tolerance"', '"expected_value": "999", "tolerance"', 1
+        )
+        golden = tmp_path / "golden.jsonl"
+        golden.write_text(raw + "\n", encoding="utf-8")
+
+        with pytest.raises(GoldenValidationError, match="duplicate key"):
+            load_golden(golden)

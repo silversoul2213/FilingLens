@@ -115,6 +115,49 @@ class TestValidateCommand:
         assert exit_code == 1
         assert "empty" in capsys.readouterr().err
 
+    def test_check_corpus_without_database_url_gives_clean_error(
+        self,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        from common.config import get_settings
+
+        get_settings.cache_clear()
+        golden = write_golden(tmp_path / "golden.jsonl", VALID_ITEMS)
+        monkeypatch.chdir(tmp_path)  # no .env here
+        monkeypatch.delenv("DATABASE_URL", raising=False)
+
+        exit_code = main(["validate", str(golden), "--check-corpus"])
+
+        err = capsys.readouterr().err
+        assert exit_code == 1
+        assert "DATABASE_URL" in err
+        assert "Traceback" not in err
+
+    def test_validate_surfaces_nonzero_tolerances(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        items = [{**VALID_ITEMS[0], "tolerance": "0.005"}, VALID_ITEMS[1]]
+        golden = write_golden(tmp_path / "golden.jsonl", items)
+
+        exit_code = main(["validate", str(golden)])
+
+        out = capsys.readouterr().out
+        assert exit_code == 0
+        assert "gq-001=0.005" in out
+
+    def test_validate_silent_when_all_tolerances_zero(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        golden = write_golden(tmp_path / "golden.jsonl", VALID_ITEMS)
+
+        exit_code = main(["validate", str(golden)])
+
+        out = capsys.readouterr().out
+        assert exit_code == 0
+        assert "tolerance" not in out
+
 
 class TestRunCommand:
     def test_run_prints_report_and_writes_results(
