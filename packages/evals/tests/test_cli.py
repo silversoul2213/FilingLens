@@ -1,0 +1,177 @@
+"""CLI: `evals validate` and `evals run` — fail-closed exit codes, report to
+stdout, errors to stderr. Unit tests never touch Postgres or live models;
+the --check-corpus path is covered by the integration test in test_corpus.py.
+Fixture values are SYNTHETIC — never gold answers.
+"""
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+from evals.cli import main
+
+VALID_ITEMS: list[dict[str, Any]] = [
+    {
+        "id": "gq-001",
+        "answer_type": "numeric",
+        "question": "What was Zzzz Corp's revenue in fiscal year 2024?",
+        "company": "ZZZZ",
+        "fiscal_year": 2024,
+        "compare_fiscal_year": None,
+        "fiscal_period": "FY",
+        "metric": "revenue",
+        "expected_value": "123456000000",
+        "unit": "USD",
+        "accession": "0000000001-24-000001",
+        "tolerance": "0",
+        "source_note": "synthetic machinery fixture",
+        "unanswerable_reason": None,
+        "author_hint": None,
+    },
+    {
+        "id": "gq-002",
+        "answer_type": "unanswerable",
+        "question": "What was Yyyy Corp's revenue in fiscal year 1999?",
+        "company": "YYYY",
+        "fiscal_year": 1999,
+        "compare_fiscal_year": None,
+        "fiscal_period": "FY",
+        "metric": "revenue",
+        "expected_value": None,
+        "unit": None,
+        "accession": None,
+        "tolerance": "0",
+        "source_note": None,
+        "unanswerable_reason": "company_not_in_corpus",
+        "author_hint": None,
+    },
+]
+
+
+def write_golden(path: Path, records: list[dict[str, Any]]) -> Path:
+    path.write_text("".join(json.dumps(r) + "\n" for r in records))
+    return path
+
+
+def write_replay(path: Path) -> Path:
+    lines = [
+        {"kind": "meta", "model_ids": ["fake-model-2026-01"], "prompt_hashes": []},
+        {
+            "kind": "outcome",
+            "question": VALID_ITEMS[0]["question"],
+            "abstained": False,
+            "answer_text": "Cited answer [0000000001-24-000001:item_8].",
+            "citations": [
+                {"accession": "0000000001-24-000001", "section_key": "item_8"}
+            ],
+        },
+        {
+            "kind": "outcome",
+            "question": VALID_ITEMS[1]["question"],
+            "abstained": True,
+            "answer_text": None,
+            "citations": [],
+        },
+    ]
+    path.write_text("".join(json.dumps(line) + "\n" for line in lines))
+    return path
+
+
+class TestValidateCommand:
+    def test_valid_file_exits_zero_and_reports_n(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        golden = write_golden(tmp_path / "golden.jsonl", VALID_ITEMS)
+
+        exit_code = main(["validate", str(golden)])
+
+        out = capsys.readouterr().out
+        assert exit_code == 0
+        assert "n=2" in out
+        assert "numeric=1" in out
+        assert "unanswerable=1" in out
+
+    def test_blank_gold_field_exits_nonzero_with_line(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        draft_like = [{**VALID_ITEMS[0], "expected_value": None}]
+        golden = write_golden(tmp_path / "golden.jsonl", draft_like)
+
+        exit_code = main(["validate", str(golden)])
+
+        assert exit_code == 1
+        assert "line 1" in capsys.readouterr().err
+
+    def test_empty_file_fails_closed(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        golden = tmp_path / "golden.jsonl"
+        golden.write_text("")
+
+        exit_code = main(["validate", str(golden)])
+
+        assert exit_code == 1
+        assert "empty" in capsys.readouterr().err
+
+
+class TestRunCommand:
+    def test_run_prints_report_and_writes_results(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        golden = write_golden(tmp_path / "golden.jsonl", VALID_ITEMS)
+        replay = write_replay(tmp_path / "replay.jsonl")
+        out_path = tmp_path / "results.jsonl"
+
+        exit_code = main(
+            [
+                "run",
+                "--golden",
+                str(golden),
+                "--replay",
+                str(replay),
+                "--out",
+                str(out_path),
+                "--git-sha",
+                "deadbeef",
+            ]
+        )
+
+        out = capsys.readouterr().out
+        assert exit_code == 0
+        assert "mode=replay" in out
+        assert "n=2" in out
+        assert "deadbeef" in out
+        result_lines = out_path.read_text().splitlines()
+        assert len(result_lines) == 2
+        assert json.loads(result_lines[0])["item_id"] == "gq-001"
+
+    def test_run_fails_closed_when_replay_lacks_a_question(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        golden = write_golden(tmp_path / "golden.jsonl", VALID_ITEMS)
+        replay = tmp_path / "replay.jsonl"
+        meta = {"kind": "meta", "model_ids": [], "prompt_hashes": []}
+        replay.write_text(json.dumps(meta) + "\n")
+
+        exit_code = main(
+            ["run", "--golden", str(golden), "--replay", str(replay), "--git-sha", "x"]
+        )
+
+        assert exit_code == 1
+        assert "not recorded" in capsys.readouterr().err
+
+    def test_run_fails_closed_on_invalid_golden(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        golden = write_golden(
+            tmp_path / "golden.jsonl", [{**VALID_ITEMS[0], "accession": None}]
+        )
+        replay = write_replay(tmp_path / "replay.jsonl")
+
+        exit_code = main(
+            ["run", "--golden", str(golden), "--replay", str(replay), "--git-sha", "x"]
+        )
+
+        assert exit_code == 1
+        assert "accession" in capsys.readouterr().err
