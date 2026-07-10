@@ -76,9 +76,11 @@ e2e-live:
 	NEXT_PUBLIC_API_BASE_URL=http://localhost:8000 \
 	pnpm --filter web e2e:live
 
+# --no-cache: the gate must measure the tree as it is. A cached "green" once
+# masked an I001 on main (2026-07-10) — same honest-measurement rule as METRICS.
 lint:
-	uv run ruff check .
-	uv run ruff format --check .
+	uv run ruff check --no-cache .
+	uv run ruff format --no-cache --check .
 
 # Source packages (strict) and their test suites are checked in separate mypy runs —
 # mypy refuses to mix -p PACKAGE with file paths in one invocation. The test dirs are
