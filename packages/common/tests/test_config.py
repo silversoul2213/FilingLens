@@ -98,3 +98,41 @@ def test_settings_embedding_dimension_overridable_from_env(
     settings = Settings(_env_file=None)
 
     assert settings.embedding_dimension == 768  # env override, int-coerced
+
+
+def test_settings_answerer_defaults_present(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://u:p@localhost:5432/db")
+    for var in (
+        "ANTHROPIC_API_KEY",
+        "ANSWER_MODEL",
+        "ANSWER_TOP_K",
+        "ANSWER_CANDIDATE_K",
+        "ANSWER_MAX_TOKENS",
+        "ANSWER_MAX_CONTEXT_CHUNKS",
+    ):
+        monkeypatch.delenv(var, raising=False)
+
+    settings = Settings(_env_file=None)
+
+    # No key by default: /ask is the only consumer and fails closed there (503),
+    # so health and unit tests construct Settings keyless.
+    assert settings.anthropic_api_key is None
+    assert settings.answer_model == "claude-haiku-4-5"
+    assert settings.answer_top_k == 8
+    assert settings.answer_candidate_k == 50
+    assert settings.answer_max_tokens == 1024
+    assert settings.answer_max_context_chunks == 8
+
+
+def test_settings_anthropic_api_key_is_secret_not_plain_text(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://u:p@localhost:5432/db")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test-value")
+
+    settings = Settings(_env_file=None)
+
+    assert settings.anthropic_api_key is not None
+    # A stray repr/log must never leak the key; only get_secret_value() may.
+    assert "sk-ant-test-value" not in repr(settings)
+    assert settings.anthropic_api_key.get_secret_value() == "sk-ant-test-value"
