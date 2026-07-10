@@ -9,10 +9,21 @@ round-trip byte-stably because numbers live as strings end to end.
 import json
 from collections.abc import Iterable
 from pathlib import Path
+from typing import Any
 
 from pydantic import ValidationError
 
 from evals.golden import GoldenItem, GoldenValidationError, validate_items
+
+
+def _no_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """json.loads is last-wins on duplicate keys; a gold line must not be."""
+    record: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in record:
+            raise ValueError(f"duplicate key {key!r} in JSON object")
+        record[key] = value
+    return record
 
 
 def load_golden(path: Path) -> tuple[GoldenItem, ...]:
@@ -25,8 +36,8 @@ def load_golden(path: Path) -> tuple[GoldenItem, ...]:
         if not raw.strip():
             continue
         try:
-            record = json.loads(raw)
-        except json.JSONDecodeError as exc:
+            record = json.loads(raw, object_pairs_hook=_no_duplicate_keys)
+        except ValueError as exc:  # JSONDecodeError is a ValueError subclass
             errors.append(f"line {lineno}: invalid JSON — {exc}")
             continue
         try:

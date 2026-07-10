@@ -28,11 +28,12 @@ UnanswerableReason = Literal[
     "metric_not_disclosed",
 ]
 
-_ID_RE = re.compile(r"gq-\d{3}")
+# re.ASCII: \d must not admit unicode digit lookalikes (e.g. fullwidth １).
+_ID_RE = re.compile(r"gq-\d{3}", re.ASCII)
 _TICKER_RE = re.compile(r"[A-Z]{1,5}")
 _METRIC_RE = re.compile(r"[a-z0-9_]+")
 # Dashed EDGAR accession, exactly as stored in filings.accession_number.
-_ACCESSION_RE = re.compile(r"\d{10}-\d{2}-\d{6}")
+_ACCESSION_RE = re.compile(r"\d{10}-\d{2}-\d{6}", re.ASCII)
 _PLACEHOLDER_ACCESSION = "0000000000-00-000000"
 # Exact-match (case-insensitive, stripped) tokens that mark an unfilled field.
 _PLACEHOLDER_TOKENS = frozenset(
@@ -132,7 +133,7 @@ class GoldenItem(BaseModel):
             _parse_finite_decimal(v)
         return v
 
-    @field_validator("unit", "source_note")
+    @field_validator("question", "unit", "source_note")
     @classmethod
     def _filled_means_real_content(cls, v: str | None) -> str | None:
         if v is not None:
@@ -206,15 +207,24 @@ class GoldenItem(BaseModel):
 
 
 def validate_items(items: Sequence[GoldenItem]) -> None:
-    """Set-level fail-closed checks: non-empty, unique ids."""
+    """Set-level fail-closed checks: non-empty, unique ids, unique questions.
+
+    Question text must be unique because replay recordings are keyed by exact
+    question text — a shared question would silently count one recorded
+    outcome under two item ids.
+    """
     errors: list[str] = []
     if not items:
         errors.append("golden set is empty — refusing to proceed (fail closed)")
-    seen: set[str] = set()
+    seen_ids: set[str] = set()
+    seen_questions: set[str] = set()
     for item in items:
-        if item.id in seen:
+        if item.id in seen_ids:
             errors.append(f"duplicate item id: {item.id}")
-        seen.add(item.id)
+        seen_ids.add(item.id)
+        if item.question in seen_questions:
+            errors.append(f"duplicate question text on {item.id}")
+        seen_questions.add(item.question)
     if errors:
         raise GoldenValidationError(errors)
 

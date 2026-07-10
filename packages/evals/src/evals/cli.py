@@ -12,7 +12,10 @@ import subprocess
 import sys
 from collections import Counter
 from collections.abc import Sequence
+from decimal import Decimal
 from pathlib import Path
+
+from pydantic import ValidationError
 
 from common.config import get_settings
 from evals.corpus import fetch_corpus_accessions
@@ -34,7 +37,16 @@ def _git_sha() -> str:
 def _cmd_validate(args: argparse.Namespace) -> int:
     items = load_golden(Path(args.golden))
     if args.check_corpus:
-        accessions = asyncio.run(fetch_corpus_accessions(get_settings().database_url))
+        try:
+            settings = get_settings()
+        except ValidationError:
+            raise GoldenValidationError(
+                [
+                    "--check-corpus needs DATABASE_URL set "
+                    "(run `make dev`; see .env.example)"
+                ]
+            ) from None
+        accessions = asyncio.run(fetch_corpus_accessions(settings.database_url))
         verify_accessions_in_corpus(items, accessions)
     counts = Counter(item.answer_type for item in items)
     print(
@@ -42,6 +54,12 @@ def _cmd_validate(args: argparse.Namespace) -> int:
         f"comparative={counts['comparative']} "
         f"unanswerable={counts['unanswerable']})"
     )
+    # Per-item loosening must be visible in review, never silent (eval-auditor).
+    nonzero = [
+        f"{item.id}={item.tolerance}" for item in items if Decimal(item.tolerance) != 0
+    ]
+    if nonzero:
+        print("non-zero tolerances: " + " ".join(nonzero))
     return 0
 
 
