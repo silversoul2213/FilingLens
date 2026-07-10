@@ -15,15 +15,11 @@ import re
 from collections.abc import Mapping
 
 from agents.answer_types import AbstainReason, AnswerResult, Citation, Claim
+from agents.context import normalize_tag
 from common.retrieval_types import RetrievedChunk
 
 _TAG_RE = re.compile(r"\[\s*([^\[\]]+?)\s*\]")
 _SENTINEL = "INSUFFICIENT_EVIDENCE"
-
-
-def _normalize_tag(raw: str) -> str:
-    """Repair step: remove all whitespace, lowercase. Nothing else."""
-    return re.sub(r"\s+", "", raw).lower()
 
 
 def _abstained(reason: AbstainReason) -> AnswerResult:
@@ -53,7 +49,7 @@ def _segments(raw: str) -> list[tuple[str, list[str]]]:
     for match in _TAG_RE.finditer(raw):
         pending_text += raw[pos : match.start()]
         pos = match.end()
-        tag = _normalize_tag(match.group(1))
+        tag = normalize_tag(match.group(1))
         if pending_text.strip():
             segments.append((pending_text.strip(), [tag]))
         elif segments and not pending_text.strip():
