@@ -34,6 +34,12 @@ models = [{ name = "sentence-transformers", specifier = ">=3" }]
 name = "agents"
 version = "0.1.0"
 source = { editable = "packages/agents" }
+dependencies = [
+    { name = "common" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "common", editable = "packages/common" }]
 
 [[package]]
 name = "alembic"

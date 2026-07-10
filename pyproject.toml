@@ -107,7 +107,7 @@ branch = true
 # first module + tests (api added in Phase 0 task 4; ingestion added Day-1 sprint;
 # retrieval/agents/evals as they gain code). Listing empty packages only yields
 # module-not-imported noise and can mask real gaps once they do gain code.
-source_pkgs = ["common", "api", "ingestion", "retrieval"]
+source_pkgs = ["common", "api", "ingestion", "retrieval", "agents"]
 omit = ["*/tests/*"]
 
 [tool.coverage.report]
