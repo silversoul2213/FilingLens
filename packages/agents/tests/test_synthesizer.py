@@ -9,17 +9,18 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import httpx
 import pytest
 import respx
+from anthropic import AsyncAnthropic
+
 from agents.synthesizer import (
     AnswerModelConfigError,
     AnswerModelUpstreamError,
     AnthropicAnswerModel,
 )
-from anthropic import AsyncAnthropic
 
 _FIXTURES = Path(__file__).parent / "fixtures"
 _MESSAGES_URL = "https://api.anthropic.com/v1/messages"
@@ -27,7 +28,7 @@ _MESSAGES_URL = "https://api.anthropic.com/v1/messages"
 
 def _cassette() -> dict[str, Any]:
     raw = (_FIXTURES / "anthropic_messages_response.json").read_text()
-    return json.loads(raw)  # type: ignore[no-any-return]
+    return cast("dict[str, Any]", json.loads(raw))
 
 
 def _adapter() -> AnthropicAnswerModel:
