@@ -10,9 +10,9 @@ L2-normalized.
 from __future__ import annotations
 
 import pytest
-from retrieval.bge import BgeEmbedder
 
 from common.retrieval_types import Embedder
+from retrieval.bge import BgeEmbedder
 
 
 def test_bge_satisfies_the_embedder_protocol() -> None:

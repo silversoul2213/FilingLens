@@ -11,7 +11,6 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from agents.context import build_context, citation_tag, render_user_message
-
 from common.retrieval_types import Chunk, RetrievedChunk
 
 ChunkFactory = Callable[..., Chunk]
