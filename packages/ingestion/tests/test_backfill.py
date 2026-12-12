@@ -9,6 +9,7 @@ proves the backfill is idempotent.
 
 from __future__ import annotations
 
+import json
 from decimal import Decimal
 from pathlib import Path
 
@@ -111,6 +112,47 @@ async def test_fetch_and_parse_company_returns_filings_and_facts() -> None:
     assert Decimal("383285000000") in fy2023
     # Both endpoints were fetched, exactly once each.
     assert len(client.requested) == 2
+
+
+async def test_since_fy_reads_relevant_archives_and_filters_by_report_year() -> None:
+    aapl = company_for("AAPL")
+    root = json.loads((FIXTURES / "submissions_aapl.json").read_text())
+    columns = root["filings"]["recent"]
+    shard = {key: [values[2], values[3]] for key, values in columns.items()}
+    # The oldest report was filed a year later. Its report period controls scope.
+    shard["reportDate"].append("2022-09-24")
+    shard["filingDate"].append("2023-01-10")
+    shard["accessionNumber"].append("0000320193-23-000001")
+    shard["primaryDocument"].append("old.htm")
+    shard["form"].append("10-K")
+    root["filings"]["recent"] = {key: values[:3] for key, values in columns.items()}
+    active_name = "CIK0000320193-submissions-001.json"
+    root["filings"]["files"] = [
+        {"name": active_name, "filingTo": "2024-11-01"},
+        {"name": "CIK0000320193-submissions-002.json", "filingTo": "2022-12-31"},
+    ]
+    shard_url = f"{API}/submissions/{active_name}"
+    client = _aapl_client(
+        {
+            submissions_url(API, aapl): json.dumps(root),
+            shard_url: json.dumps(shard),
+        }
+    )
+    filings, facts = await fetch_and_parse_company(
+        client, aapl, api_base_url=API, archives_base_url=ARCHIVES, since_fy=2023
+    )
+    assert [f.accession_number for f in filings] == [
+        "0000320193-24-000123",
+        "0000320193-23-000106",
+    ]
+    assert facts
+    assert {f.accession_number for f in facts} <= {f.accession_number for f in filings}
+    assert client.requested.count(shard_url) == 1
+    assert len(client.requested) == 3
+
+
+def test_since_fy_cli_accepts_history_lower_bound() -> None:
+    assert parse_args(["--ticker", "META", "--since-fy", "2023"]).since_fy == 2023
 
 
 def test_require_real_user_agent_rejects_placeholder() -> None:
