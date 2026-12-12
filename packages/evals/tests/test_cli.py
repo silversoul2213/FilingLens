@@ -8,7 +8,9 @@ import json
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
+import respx
 
 from evals.cli import main
 
@@ -219,3 +221,67 @@ class TestRunCommand:
 
         assert exit_code == 1
         assert "accession" in capsys.readouterr().err
+
+
+def test_record_sends_only_questions_and_can_be_replayed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    golden = write_golden(tmp_path / "golden.jsonl", VALID_ITEMS)
+    replay = tmp_path / "replay.jsonl"
+    url = "http://localhost:8000/ask"
+
+    with respx.mock:
+        route = respx.post(url).mock(
+            side_effect=[
+                httpx.Response(
+                    200,
+                    headers={"X-FilingLens-Prompt-Hash": "fixture-hash"},
+                    json={
+                        "status": "answered",
+                        "answer": "Revenue was $123.456 billion.",
+                        "meta": {"model": "fixture-model"},
+                        "citations": [
+                            {
+                                "accession": "0000000001-24-000001",
+                                "section_key": "item_8",
+                            }
+                        ],
+                    },
+                ),
+                httpx.Response(
+                    200,
+                    json={
+                        "status": "abstained",
+                        "answer": None,
+                        "meta": {"model": None},
+                        "citations": [],
+                    },
+                ),
+            ]
+        )
+
+        assert main(["record", "--golden", str(golden), "--out", str(replay)]) == 0
+        assert [json.loads(call.request.content) for call in route.calls] == [
+            {"question": item["question"]} for item in VALID_ITEMS
+        ]
+
+    assert main(["run", "--golden", str(golden), "--replay", str(replay)]) == 0
+    report = capsys.readouterr().out
+    assert "fixture-hash" in report
+    assert "fixture-model" in report
+    assert "numeric exactness=1/1" in report
+    assert "correct abstention=1/1" in report
+
+
+def test_record_failure_leaves_no_partial_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    golden = write_golden(tmp_path / "golden.jsonl", VALID_ITEMS)
+    replay = tmp_path / "replay.jsonl"
+    with respx.mock:
+        respx.post("http://localhost:8000/ask").mock(return_value=httpx.Response(503))
+
+        assert main(["record", "--golden", str(golden), "--out", str(replay)]) == 1
+
+    assert "gq-001" in capsys.readouterr().err
+    assert not replay.exists()
