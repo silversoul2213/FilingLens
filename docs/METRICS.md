@@ -50,6 +50,7 @@ Append rows as metrics are measured. Never overwrite history — add a new row.
 | 2026-12-12 | 2 | Exact figure and accession hit@8 | Both present in a retrieved chunk | 8/8 | 8 annual questions, 5 issuers | live retrieval, SEC fixtures | Counts presence of the reference figure and correct filing accession in at least one of the first eight chunks. |
 | 2026-12-12 | 8 | Verifier acceptance of known-correct annual claims | Accept a matching retrieved citation | 8/8 | 8 annual questions, 5 issuers | live corpus, constructed claims | Checks whether a claim based on the reference fact passes with a retrieved citation. |
 | 2026-12-12 | 8 | Rejection of out-of-scope or incomplete model replies | Reject every invalid reply | 7/7 | 7 invalid replies | scripted HTTP fixtures | A valid cited figure was substituted for the wrong question in five cases. Two further replies added unsupported text. The valid control passed. |
+| 2026-12-12 | 2 | Retrieval latency with batched reranking | Preserve exact-figure hit@8 and reduce wall time | p50 3.98 s, p95 12.22 s | 8 questions per run | live retrieval, SEC fixtures | Single-pair scoring measured p50 5.32 s and p95 12.73 s. Both runs include cold startup. Hit@8 remained 8/8. |
 
 ## Gate reports
 
