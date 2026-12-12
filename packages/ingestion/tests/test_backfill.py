@@ -334,3 +334,69 @@ async def test_backfill_persists_and_is_idempotent(db_session: AsyncSession) -> 
         .where(Chunk.filing_id.in_(aapl_filing_ids))
     )
     assert chunk_count == first_chunks
+
+
+@pytest.mark.integration
+async def test_apple_quarter_survives_backfill_and_replay(
+    db_session: AsyncSession,
+) -> None:
+    """SEC primary filing, pp. 1, 20: the financial and legal Item 1s are distinct."""
+    import gzip
+
+    from ingestion.parser import normalize_filing_html
+
+    aapl = company_for("AAPL")
+    url = f"{ARCHIVES}/edgar/data/320193/000032019326000013/aapl-20260328.htm"
+    html = gzip.decompress((FIXTURES / "aapl_10q_2026_q2.htm.gz").read_bytes()).decode()
+    client = _aapl_client({url: html})
+    await _purge_aapl(db_session)
+    args = parse_args(["--ticker", "AAPL", "--form", "10-Q", "--since-fy", "2026"])
+
+    async def run() -> tuple[int, int, int, int]:
+        counts = await backfill(
+            client,
+            db_session,
+            [aapl],
+            FakeEmbedder(EMBEDDING_DIM),
+            api_base_url=API,
+            archives_base_url=ARCHIVES,
+            form_type=args.form,
+            since_fy=args.since_fy,
+        )
+        return counts["AAPL"]
+
+    inserted, facts, sections, chunks = await run()
+    assert inserted == 1 and facts > 0 and sections == 11 and chunks >= sections
+    assert await run() == (0, 0, 0, 0)
+    filing = (
+        await db_session.scalars(select(Filing).where(Filing.ticker == "AAPL"))
+    ).one()
+    assert (filing.form_type, filing.fiscal_year, filing.fiscal_period) == (
+        "10-Q",
+        2026,
+        "Q2",
+    )
+    persisted = {
+        s.section_key: s
+        for s in await db_session.scalars(
+            select(Section).where(Section.filing_id == filing.id)
+        )
+    }
+    source = normalize_filing_html(html)
+    for row in persisted.values():
+        assert source[row.char_start : row.char_end] == row.text
+    assert "CONDENSED CONSOLIDATED STATEMENTS" in persisted["part_i_item_1"].text
+    assert "Digital Markets Act Investigations" in persisted["part_ii_item_1"].text
+    assert "PART II" not in persisted["part_i_item_4"].text
+    revenue = await db_session.scalars(
+        select(Fact).where(
+            Fact.accession_number == filing.accession_number,
+            Fact.tag == aapl.revenue_tag,
+        )
+    )
+    assert {
+        (r.fiscal_period, str(r.start_date), str(r.end_date), r.value) for r in revenue
+    } == {
+        ("Q2", "2025-12-28", "2026-03-28", Decimal("111184000000")),
+        ("Q2_YTD", "2025-09-28", "2026-03-28", Decimal("254940000000")),
+    }
