@@ -9,6 +9,7 @@ sidesteps the hypothesis↔asyncio interaction entirely.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Coroutine
 from pathlib import Path
 from typing import Any
@@ -100,6 +101,30 @@ def test_rate_limiter_never_exceeds_10_rps(n: int, gaps: list[float]) -> None:
     for start in grants:
         in_window = sum(1 for t in grants if start <= t < start + 1.0)
         assert in_window <= rps
+
+
+async def test_concurrent_callers_share_the_rolling_window() -> None:
+    clock = FakeClock()
+
+    async def sleep(seconds: float) -> None:
+        wake_at = clock.time() + seconds
+        await asyncio.sleep(0)  # allow other requests to arrive during this wait
+        clock.now = max(clock.time(), wake_at)
+
+    limiter = RateLimiter(2, clock=clock.time, sleep=sleep)
+
+    async def request() -> float:
+        await limiter.acquire()
+        return clock.time()
+
+    grants = await asyncio.gather(*(request() for _ in range(9)))
+    for start in grants:
+        assert sum(start <= grant < start + 1 for grant in grants) <= 2
+
+
+def test_rate_limiter_rejects_rates_above_edgar_limit() -> None:
+    with pytest.raises(ValueError):
+        RateLimiter(11)
 
 
 def test_rate_limiter_admits_a_full_second_burst_then_waits() -> None:

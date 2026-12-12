@@ -9,10 +9,11 @@ sized to the real column width — no model download.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import date
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ingestion.backfill import _load_chunks
@@ -140,3 +141,29 @@ async def test_load_chunks_rebuild_re_inserts(db_session: AsyncSession) -> None:
 
     assert first > 0
     assert rebuilt == first
+
+
+async def test_backfill_embeds_only_missing_chunks(db_session: AsyncSession) -> None:
+    class RecordingEmbedder(FakeEmbedder):
+        def embed_documents(self, texts: Sequence[str]) -> list[list[float]]:
+            embedded.extend(texts)
+            return super().embed_documents(texts)
+
+    embedded: list[str] = []
+    embedder = RecordingEmbedder(EMBEDDING_DIM)
+    filing_id = await _seed(db_session)
+    filings = [_parsed_filing()]
+    await _load_chunks(db_session, filings, embedder)
+    embedded.clear()
+
+    assert await _load_chunks(db_session, filings, embedder) == 0
+    assert embedded == []
+
+    missing = await db_session.scalar(
+        select(Chunk).where(Chunk.filing_id == filing_id, Chunk.chunk_index == 1)
+    )
+    assert missing is not None
+    missing_text = missing.text
+    await db_session.execute(delete(Chunk).where(Chunk.id == missing.id))
+    assert await _load_chunks(db_session, filings, embedder) == 1
+    assert embedded == [missing_text]
