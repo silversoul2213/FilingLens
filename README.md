@@ -25,6 +25,8 @@ The browser opens the exact excerpt and reports abstention when a proposed answe
 
 ## Project status
 
+See the [remaining implementation milestones](IMPLEMENTATION_PLAN.md#remaining-work-after-the-five-company-sprint) for the execution order and phase gates.
+
 > Phase 0 has passed its gate. The local demo from the [three-day sprint](docs/SPRINT_PLAN.md) includes
 > ingestion, hybrid retrieval, the cited ask API, the browser experience, and a verifier for selected annual
 > amounts. Phase 1 is still the current formal phase.
@@ -348,6 +350,13 @@ the app. On macOS with Colima, see [the environment notes](docs/ENVIRONMENT.md).
 
 `POST /ask` returns JSON. `POST /ask/stream` sends heartbeats while the pipeline runs and
 emits the final answer or abstention after verification.
+
+To include older annual filings from SEC submission archives, run
+`make backfill ARGS="--since-fy 2023"` for all five companies, or
+`uv run --group models python -m ingestion.backfill --ticker META --since-fy 2023`
+for one company. The lower bound applies to the filing's fiscal year. Comparative
+facts reported in a selected filing retain their original periods. Existing chunks
+are reused on repeat runs. The local EDGAR cache determines the available snapshot.
 
 ## Evaluation
 

@@ -10,6 +10,29 @@ the top of `docs/METRICS.md`) plus §2 and §5 when relevant.
 
 ---
 
+## Remaining work after the five-company sprint
+
+Updated 2026-12-12. Phase 0 has passed its gate. The local demo already runs annual
+filings through hybrid retrieval, a cited answer, XBRL verification and a web source
+panel. The phase checklists below retain their original targets. Current measurements
+and sample sizes are in [the scoreboard](docs/METRICS.md).
+
+| Order | Work to execute | Evidence needed to close it |
+|---|---|---|
+| 1 · Ingestion (Phase 1) | Repeat indexing and historical 10-K discovery now run locally. Add 10-Q discovery, Part I/II section keys, fiscal-quarter and year-to-date fact handling, amendment logging and a way to refresh mutable SEC feeds. Validate ticker, CIK, revenue tag and fiscal calendar before expanding the five-company universe to 25. | Backfill three fiscal years across 25 issuers in under 60 min and repeat without duplicates. Check at least 50 labeled sections across 10 filings and 40 hand-checked XBRL values across at least two issuers. Meet the original 95% section and 98% fact targets. |
+| 2 · Retrieval and reference data (Phases 2–3) | Label 60–80 retrieval queries. Measure dense, lexical, fused and reranked results on the same labels and profile warm latency separately. In parallel, complete the 25 human-authored sprint answers, then expand to the full stratified dataset and seal the holdout. | Publish recall@10, MRR@10, nDCG@5 and warm p95 for each retrieval configuration. Validate the split, source citations and at least 20 unanswerables. Add the faithfulness judge, trace/cost recording and CI replay. |
+| 3 · Fast answers and web (Phases 4 and 6) | Record a live development run once model spend is approved. Add filter-scoped cache invalidation, cost metadata, source highlighting, local history and accessibility checks to the existing ask flow. | Report answer quality, abstention, cost and warm/cached latency. Exercise a cited answer through the browser and inspect its source span. |
+| 4 · Routing and calculations (Phases 5 and 7) | Build the heuristic router and deterministic Decimal table operations for deltas, growth and ratios. Wire the planner and retrieval steps into the deep route. Train the classifier after its human-reviewed training and test sets exist. | Check both source periods for every derived value. Run the 10 deep-path scenarios and report held-out router accuracy, macro-F1 and numeric misroutes. |
+| 5 · Verification (Phase 8) | Add prose entailment, bounded regeneration and a 40-answer perturbation set. Run the four combinations of router and verifier on the same development questions. | Publish catch rate, false-positive rate, faithfulness, numeric accuracy, cost and latency. Run the sealed holdout for the first time at the Phase 8 gate. |
+| 6 · Operations and release (Phases 9–10) | Finish the risk-factor diff, source viewer and run inspector. Add budgets, rate limits, load tests, backup/restore and nightly regression checks. Then deploy the demo, verify a fresh setup and record the walkthrough. | Verify five scripted queries on the hosted stack, five green nightlies, the 20-user load check, and the 15-minute fresh-machine setup. Publish measured results and release tags. |
+
+The next ingestion fixture should be a 10-Q with both Part I Item 1 and Part II
+Item 1. Verify that both survive parsing with distinct keys and that a standalone
+quarter and a year-to-date fact from the same filing survive persistence with their
+own dates. These checks precede adding quarterly questions to the answer service.
+
+---
+
 ## 1. Operating manual — how Claude Code runs this plan
 
 ### 1.1 Session ritual
