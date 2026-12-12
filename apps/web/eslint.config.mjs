@@ -18,9 +18,8 @@ export default tseslint.config(
   },
   js.configs.recommended,
   ...tseslint.configs.strict,
-  // `next/core-web-vitals` already registers eslint-plugin-jsx-a11y and its a11y
-  // rules; do NOT add jsx-a11y separately (it would redefine the plugin).
-  ...compat.extends("next/core-web-vitals", "next/typescript"),
+  // The strict configuration above registers the TypeScript plugin.
+  ...compat.extends("next/core-web-vitals"),
   // Keep last: turns off stylistic rules that conflict with Prettier.
   prettier,
 );

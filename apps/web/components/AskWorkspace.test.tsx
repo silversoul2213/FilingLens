@@ -45,7 +45,7 @@ it("submits a question and lets the reader open the exact cited excerpt", async 
       return streamResult({
         status: "answered",
         answer: "Apple reported $383.3 billion.",
-        claims: [{ text: "Apple reported $383.3 billion.", citation_indexes: [0] }],
+        claims: [{ text: "Apple reported $383.3 billion.", citation_indexes: [0], fact: null }],
         citations: [source],
         abstain_reason: null,
         meta,

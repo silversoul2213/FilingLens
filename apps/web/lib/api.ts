@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import type { components } from "@/lib/openapi";
 import { readEvents } from "@/lib/sse";
 
 /**
@@ -41,7 +42,7 @@ const CitationSchema = z.object({
   cik: z
     .string()
     .regex(/^[0-9]{10}$/)
-    .nullish(),
+    .nullable(),
 });
 export type Citation = z.infer<typeof CitationSchema>;
 
@@ -50,7 +51,7 @@ const FilingFactSchema = z.object({
   tag: z.string(),
   unit: z.string(),
   value: z.string(),
-  period_end: z.string().date(),
+  period_end: z.iso.date(),
 });
 
 const AskMetaSchema = z.object({
@@ -70,7 +71,7 @@ const AskOutcomeSchema = z
           z.object({
             text: z.string().min(1),
             citation_indexes: z.array(z.number().int().nonnegative()).min(1),
-            fact: FilingFactSchema.nullish(),
+            fact: FilingFactSchema.nullable(),
           }),
         )
         .min(1),
@@ -99,18 +100,22 @@ const AskOutcomeSchema = z
         claim.citation_indexes.every((index) => index < outcome.citations.length),
       ),
     "A claim references a missing source",
-  );
+  ) satisfies z.ZodType<components["schemas"]["AskResponse"]>;
 export type AskOutcome = z.infer<typeof AskOutcomeSchema>;
 
 export async function fetchAnswer(
   question: string,
-  filters: { ticker?: string; fiscal_year?: number },
+  filters: Pick<components["schemas"]["AskFilters"], "ticker" | "fiscal_year">,
   signal: AbortSignal,
 ): Promise<AskOutcome> {
+  const payload: components["schemas"]["AskRequest"] = {
+    question,
+    ...(Object.keys(filters).length ? { filters } : {}),
+  };
   const response = await fetch(`${apiBaseUrl()}/ask/stream`, {
     method: "POST",
     headers: { accept: "text/event-stream", "content-type": "application/json" },
-    body: JSON.stringify({ question, ...(Object.keys(filters).length ? { filters } : {}) }),
+    body: JSON.stringify(payload),
     signal,
   });
 
