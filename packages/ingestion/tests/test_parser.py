@@ -277,3 +277,24 @@ def test_validate_sections_rejects_non_monotonic_ordinals() -> None:
 def test_validate_sections_rejects_gaps_or_overlap() -> None:
     with pytest.raises(ValueError, match="contiguous"):
         _validate_sections([_span("item_1", 0, 10), _span("item_2", 12, 20)])
+
+
+def test_quarter_repeated_print_headers_keep_microsoft_body() -> None:
+    import gzip
+
+    html = gzip.decompress((FIXTURES / "msft_10q_2026_q3.htm.gz").read_bytes()).decode()
+    parsed = parse_sections(html, form_type="10-Q")
+    sections = {section.section_key: section for section in parsed}
+    assert list(sections) == [
+        "part_i_item_1",
+        "part_i_item_2",
+        "part_i_item_3",
+        "part_i_item_4",
+        "part_ii_item_1",
+        "part_ii_item_1a",
+        "part_ii_item_2",
+        "part_ii_item_5",
+        "part_ii_item_6",
+    ]
+    assert "Fair Value Measurements" in sections["part_i_item_1"].text
+    assert "Refer to" in sections["part_ii_item_1"].text

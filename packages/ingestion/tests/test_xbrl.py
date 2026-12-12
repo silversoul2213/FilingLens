@@ -175,3 +175,17 @@ def test_duplicate_source_facts_are_collapsed() -> None:
     parsed = parse_company_facts(company_for("NVDA"), companyfacts)
 
     assert len(parsed) == 1
+
+
+def test_quarter_periods_follow_filing_focus_through_revenue_tag_changes() -> None:
+    from ingestion.xbrl import parse_quarter_facts, quarter_contexts, read_concepts
+
+    company = company_for("AAPL")
+    concepts = read_concepts((FIXTURES / "companyfacts_aapl.json").read_text())
+    concepts["Revenues"] = concepts.pop(company.revenue_tag)
+    key = ("0000320193-24-000006", "2023-12-30")
+    context = quarter_contexts(company, concepts)[key]
+    assert (context.fiscal_year, context.fiscal_period) == (2024, "Q1")
+    rows = parse_quarter_facts(company, concepts, {key: context})
+    assert {r.fiscal_period for r in rows} == {"Q1"}
+    assert {r.value for r in rows if r.tag == "Revenues"} == {Decimal("119575000000")}
