@@ -11,6 +11,7 @@ equals the XBRL fiscal year for every company in the pinned universe.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 from datetime import date
 
@@ -32,14 +33,34 @@ class ParsedFiling:
     primary_doc_url: str
 
 
+def submission_archives(
+    company: Company, submissions_json: str, since_fy: int
+) -> list[str]:
+    """Select submission pages by filing date, which may follow the report year."""
+    names = []
+    for shard in json.loads(submissions_json)["filings"]["files"]:
+        if date.fromisoformat(shard["filingTo"]).year < since_fy:
+            continue
+        name = str(shard["name"])
+        if not re.fullmatch(rf"CIK{company.cik}-submissions-[0-9]+\.json", name):
+            raise ValueError(
+                f"Unexpected SEC submissions archive name for {company.ticker}"
+            )
+        names.append(name)
+    return names
+
+
 def discover_filings(
     company: Company,
     submissions_json: str,
     *,
     archives_base_url: str,
+    since_fy: int | None = None,
 ) -> list[ParsedFiling]:
     """Return the company's 10-K filings parsed from its submissions JSON."""
-    recent = json.loads(submissions_json)["filings"]["recent"]
+    data = json.loads(submissions_json)
+    # The SEC serves archived pages as bare columns, without the recent wrapper.
+    recent = data["filings"]["recent"] if "filings" in data else data
     forms = recent["form"]
     accessions = recent["accessionNumber"]
     filing_dates = recent["filingDate"]
@@ -50,8 +71,13 @@ def discover_filings(
     for i, form in enumerate(forms):
         if form != "10-K":  # exact match — excludes "10-K/A" amendments
             continue
+        filed_date = date.fromisoformat(filing_dates[i])
+        if since_fy is not None and filed_date.year < since_fy:
+            continue
         accession = accessions[i]
         period_end = date.fromisoformat(report_dates[i])
+        if since_fy is not None and period_end.year < since_fy:
+            continue
         filings.append(
             ParsedFiling(
                 cik=company.cik,
@@ -60,7 +86,7 @@ def discover_filings(
                 form_type="10-K",
                 fiscal_year=period_end.year,
                 fiscal_period="FY",
-                filed_date=date.fromisoformat(filing_dates[i]),
+                filed_date=filed_date,
                 period_end_date=period_end,
                 primary_doc_url=_primary_doc_url(
                     archives_base_url, company.cik_int, accession, primary_docs[i]

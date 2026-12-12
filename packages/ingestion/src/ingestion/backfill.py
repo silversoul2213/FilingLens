@@ -21,6 +21,7 @@ import argparse
 import asyncio
 import sys
 from collections.abc import Sequence
+from datetime import date
 from typing import Protocol
 
 import httpx
@@ -46,7 +47,7 @@ from ingestion.persistence import (
     persist_sections,
     sections_for_filing,
 )
-from ingestion.submissions import ParsedFiling, discover_filings
+from ingestion.submissions import ParsedFiling, discover_filings, submission_archives
 from ingestion.universe import SPRINT_UNIVERSE, Company, company_for
 from ingestion.xbrl import ParsedFact, parse_company_facts
 from retrieval.bge import BgeEmbedder
@@ -79,15 +80,25 @@ async def fetch_and_parse_company(
     *,
     api_base_url: str,
     archives_base_url: str,
+    since_fy: int | None = None,
 ) -> tuple[list[ParsedFiling], list[ParsedFact]]:
     """Fetch a company's submissions + companyfacts and parse both."""
     submissions = await fetcher.get_text(submissions_url(api_base_url, company))
-    filings = discover_filings(
-        company, submissions, archives_base_url=archives_base_url
-    )
+    pages = [submissions]
+    if since_fy is not None:
+        for name in submission_archives(company, submissions, since_fy):
+            pages.append(await fetcher.get_text(f"{api_base_url}/submissions/{name}"))
+    by_accession: dict[str, ParsedFiling] = {}
+    for page in pages:
+        for filing in discover_filings(
+            company, page, archives_base_url=archives_base_url, since_fy=since_fy
+        ):
+            by_accession.setdefault(filing.accession_number, filing)
     companyfacts = await fetcher.get_text(companyfacts_url(api_base_url, company))
     facts = parse_company_facts(company, companyfacts)
-    return filings, facts
+    if since_fy is not None:
+        facts = [fact for fact in facts if fact.accession_number in by_accession]
+    return list(by_accession.values()), facts
 
 
 async def _load_sections(
@@ -208,6 +219,7 @@ async def backfill(
     archives_base_url: str,
     rebuild_chunks: bool = False,
     rebuild_sections: bool = False,
+    since_fy: int | None = None,
 ) -> dict[str, BackfillCounts]:
     """Fetch/parse/persist each company; return (filings, facts, sections, chunks).
 
@@ -224,6 +236,7 @@ async def backfill(
             company,
             api_base_url=api_base_url,
             archives_base_url=archives_base_url,
+            since_fy=since_fy,
         )
         n_filings = await persist_filings(session, filings)
         n_facts = await persist_facts(session, facts)
@@ -263,7 +276,18 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
         help="drop each filing's sections + chunks first, then re-parse from the "
         "EDGAR cache and re-embed (repairs a stale/partial sectioning)",
     )
-    return parser.parse_args(argv)
+    parser.add_argument(
+        "--since-fy",
+        type=int,
+        help="search SEC archives for annual filings from this fiscal year onward",
+    )
+    args = parser.parse_args(argv)
+    if (
+        args.since_fy is not None
+        and not date.min.year <= args.since_fy <= date.max.year
+    ):
+        parser.error("--since-fy must be a year between 1 and 9999")
+    return args
 
 
 def companies_for_args(args: argparse.Namespace) -> tuple[Company, ...]:
@@ -300,6 +324,7 @@ async def _amain(argv: Sequence[str]) -> None:
                     archives_base_url=settings.edgar_archives_base_url,
                     rebuild_chunks=args.rebuild_chunks,
                     rebuild_sections=args.rebuild_sections,
+                    since_fy=args.since_fy,
                 )
     finally:
         await engine.dispose()
