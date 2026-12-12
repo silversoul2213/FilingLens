@@ -8,9 +8,13 @@ into the SECTION's normalized text (the chunker's contract), not the raw filing.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
 from typing import Literal
 
-AbstainReason = Literal["no_chunks", "insufficient_evidence", "no_supported_claims"]
+AbstainReason = Literal[
+    "no_chunks", "insufficient_evidence", "no_supported_claims", "verification_failed"
+]
 
 
 @dataclass(frozen=True, slots=True)
@@ -27,6 +31,18 @@ class Citation:
     ticker: str
     form_type: str
     fiscal_year: int
+    cik: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class FactEvidence:
+    """Raw XBRL fact for an annual monetary claim in the cited filing."""
+
+    taxonomy: str
+    tag: str
+    unit: str
+    value: Decimal
+    period_end: date
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,6 +51,7 @@ class Claim:
 
     text: str
     citation_indexes: tuple[int, ...]
+    fact: FactEvidence | None = None
 
 
 @dataclass(frozen=True, slots=True)

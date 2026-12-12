@@ -11,14 +11,19 @@ model can no longer echo it. Run explicitly after `make backfill`:
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator
 
+import httpx
 import pytest
+from fastapi import FastAPI
 from sqlalchemy import create_engine
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session, sessionmaker
 
+from agents.synthesizer import ModelReply
 from agents.testing import GroundedExtractiveAnswerModel
+from api.deps import get_answer_model
 from api.repos.retrieval import ThreadpoolRetriever, build_sync_pipeline
 from api.services.ask import AnswerService
 from common.config import Settings
@@ -119,3 +124,48 @@ async def test_live_unanswerable_fiscal_year_abstains(
 
     assert outcome.result.status == "abstained"
     assert outcome.result.abstain_reason == "no_chunks"
+
+
+async def test_live_http_verifies_nvidia_revenue_from_the_xbrl_ledger(
+    app: FastAPI, client: httpx.AsyncClient, require_db: None
+) -> None:
+    class NvidiaAnswerModel:
+        async def generate(self, *, system: str, user: str) -> ModelReply:
+            for tag, excerpt in re.findall(
+                r"^\[([^\[\]]+)\]\n(.*?)(?=\n\n\[|\n</context>)", user, re.M | re.S
+            ):
+                if (
+                    tag.startswith(f"{NVDA_ACCESSION}:item_15:")
+                    and "215,938" in excerpt
+                ):
+                    return ModelReply(
+                        text=f"NVDA revenue in FY2026 was $215,938 million. [{tag}]",
+                        model="live-retrieval-fixture",
+                        input_tokens=0,
+                        output_tokens=0,
+                        stop_reason="end_turn",
+                    )
+            raise AssertionError("The retrieved context did not carry the figure")
+
+    app.dependency_overrides[get_answer_model] = NvidiaAnswerModel
+    async with app.router.lifespan_context(app):
+        response = await client.post(
+            "/ask",
+            json={
+                "question": "What was NVIDIA's total revenue in fiscal year 2026?",
+                "filters": {"ticker": "NVDA", "fiscal_year": 2026},
+            },
+        )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "answered"
+    assert body["citations"][0]["accession"] == NVDA_ACCESSION
+    assert body["citations"][0]["section_key"] == "item_15"
+    assert body["claims"][0]["fact"] == {
+        "value": "215938000000",
+        "unit": "USD",
+        "taxonomy": "us-gaap",
+        "tag": "Revenues",
+        "period_end": "2026-01-25",
+    }

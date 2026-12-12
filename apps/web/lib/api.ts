@@ -38,8 +38,20 @@ const CitationSchema = z.object({
   ticker: z.string(),
   form_type: z.string(),
   fiscal_year: z.number().int(),
+  cik: z
+    .string()
+    .regex(/^[0-9]{10}$/)
+    .nullish(),
 });
 export type Citation = z.infer<typeof CitationSchema>;
+
+const FilingFactSchema = z.object({
+  taxonomy: z.string(),
+  tag: z.string(),
+  unit: z.string(),
+  value: z.string(),
+  period_end: z.string().date(),
+});
 
 const AskMetaSchema = z.object({
   model: z.string().nullable(),
@@ -58,6 +70,7 @@ const AskOutcomeSchema = z
           z.object({
             text: z.string().min(1),
             citation_indexes: z.array(z.number().int().nonnegative()).min(1),
+            fact: FilingFactSchema.nullish(),
           }),
         )
         .min(1),

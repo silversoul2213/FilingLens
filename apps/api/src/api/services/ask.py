@@ -30,8 +30,6 @@ from common.retrieval_types import RetrievedChunk, SearchFilters
 
 logger = structlog.get_logger()
 
-_PROMPT_NAME = "answer_v1"
-
 
 @runtime_checkable
 class Retriever(Protocol):
@@ -42,6 +40,10 @@ class Retriever(Protocol):
     ) -> list[RetrievedChunk]: ...
 
 
+class Verifier(Protocol):
+    async def verify(self, result: AnswerResult) -> AnswerResult: ...
+
+
 @dataclass(frozen=True, slots=True)
 class AskMeta:
     """Per-request accounting; model/tokens are None when the model never ran."""
@@ -50,6 +52,7 @@ class AskMeta:
     latency_ms: int
     input_tokens: int | None
     output_tokens: int | None
+    prompt_hash: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,11 +75,13 @@ class AnswerService:
         *,
         top_k: int,
         max_context_chunks: int,
+        verifier: Verifier | None = None,
     ) -> None:
         self._retriever = retriever
         self._model = model
         self._top_k = top_k
         self._max_context_chunks = max_context_chunks
+        self._verifier = verifier
 
     async def ask(self, question: str, filters: SearchFilters) -> AskOutcome:
         started = time.perf_counter()
@@ -107,7 +112,7 @@ class AnswerService:
             return AskOutcome(result=result, meta=meta)
 
         context = build_context(chunks, max_chunks=self._max_context_chunks)
-        system = load_prompt(_PROMPT_NAME)
+        system = load_prompt("answer_v2" if self._verifier is not None else "answer_v1")
         try:
             reply = await self._model.generate(
                 system=system, user=render_user_message(context, question)
@@ -123,18 +128,21 @@ class AnswerService:
             ) from exc
 
         result = resolve_answer(reply.text, context.by_tag)
+        if self._verifier is not None:
+            result = await self._verifier.verify(result)
         meta = AskMeta(
             model=reply.model,
             latency_ms=_elapsed_ms(started),
             input_tokens=reply.input_tokens,
             output_tokens=reply.output_tokens,
+            prompt_hash=prompt_hash(system),
         )
         logger.info(
             "ask_completed",
             status=result.status,
             abstain_reason=result.abstain_reason,
             model=reply.model,
-            prompt_hash=prompt_hash(system),
+            prompt_hash=meta.prompt_hash,
             input_tokens=reply.input_tokens,
             output_tokens=reply.output_tokens,
             question_sha256=_question_fingerprint(question),

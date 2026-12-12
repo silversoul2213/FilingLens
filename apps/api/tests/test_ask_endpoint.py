@@ -33,6 +33,7 @@ def _citation() -> Citation:
         ticker="AAPL",
         form_type="10-K",
         fiscal_year=2023,
+        cik="0000320193",
     )
 
 
@@ -166,6 +167,7 @@ async def test_answered_response_matches_documented_shape(
         "ticker": "AAPL",
         "form_type": "10-K",
         "fiscal_year": 2023,
+        "cik": "0000320193",
     }
     assert body["meta"] == {
         "model": "claude-haiku-4-5",

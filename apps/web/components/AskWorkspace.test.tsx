@@ -11,7 +11,8 @@ const askUrl = `${apiBaseUrl()}/ask/stream`;
 const meta = { model: "test-model", latency_ms: 120, input_tokens: 50, output_tokens: 12 };
 const source = {
   chunk_id: "apple-1",
-  accession: "0000320193-23-000106",
+  accession: "0001193125-23-000106",
+  cik: "0000320193",
   section_key: "item_7",
   chunk_index: 0,
   char_start: 12,
@@ -60,7 +61,7 @@ it("submits a question and lets the reader open the exact cited excerpt", async 
   expect(screen.getByText(source.quote)).toBeVisible();
   expect(screen.getByRole("link", { name: "Open SEC filing" })).toHaveAttribute(
     "href",
-    "https://www.sec.gov/Archives/edgar/data/320193/000032019323000106/0000320193-23-000106-index.htm",
+    "https://www.sec.gov/Archives/edgar/data/320193/000119312523000106/0001193125-23-000106-index.htm",
   );
 });
 

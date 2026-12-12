@@ -91,6 +91,7 @@ def resolve_answer(raw: str, by_tag: Mapping[str, RetrievedChunk]) -> AnswerResu
                         ticker=chunk.ticker,
                         form_type=chunk.form_type,
                         fiscal_year=chunk.fiscal_year,
+                        cik=chunk.cik,
                     )
                 )
             valid.append(citation_index[tag])

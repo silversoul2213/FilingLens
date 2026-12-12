@@ -15,6 +15,8 @@ import json
 import re
 from collections.abc import Iterator
 from contextlib import nullcontext
+from datetime import date
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, cast
 
@@ -23,8 +25,15 @@ import pytest
 from fastapi import FastAPI
 from sqlalchemy.orm import Session
 
-from agents.testing import GroundedExtractiveAnswerModel
-from api.deps import get_answer_service
+from agents.answer_types import FactEvidence
+from agents.prompting import load_prompt, prompt_hash
+from agents.testing import GroundedExtractiveAnswerModel, ScriptedAnswerModel
+from api.deps import (
+    get_answer_model,
+    get_answer_service,
+    get_fact_reader,
+    get_retriever,
+)
 from api.repos.retrieval import ThreadpoolRetriever, build_sync_pipeline
 from api.services.ask import AnswerService
 from common.retrieval_types import Chunk
@@ -174,3 +183,90 @@ async def test_retrieved_but_unsupported_question_abstains_via_sentinel(
     body = resp.json()
     assert body["status"] == "abstained"
     assert body["abstain_reason"] == "insufficient_evidence"
+
+
+class FixtureFactReader:
+    async def annual_fact(
+        self, accession: str, ticker: str, fiscal_year: int, metric: str
+    ) -> FactEvidence | None:
+        if (accession, ticker, fiscal_year, metric) != (
+            NVDA_ACCESSION,
+            "NVDA",
+            2026,
+            "revenue",
+        ):
+            return None
+        return FactEvidence(
+            "us-gaap", "Revenues", "USD", Decimal("2.1593800E+11"), date(2026, 1, 25)
+        )
+
+
+@pytest.mark.parametrize(
+    ("amount", "scale", "ticker", "year", "metric", "status"),
+    [
+        ("215,938", "million", "NVDA", 2026, "revenue", "answered"),
+        ("215,939", "million", "NVDA", 2026, "revenue", "abstained"),
+        ("22,459", "million", "NVDA", 2026, "revenue", "abstained"),
+        ("215,938", "billion", "NVDA", 2026, "revenue", "abstained"),
+        ("215,938", "million", "AAPL", 2026, "revenue", "abstained"),
+        ("215,938", "million", "NVDA", 2025, "revenue", "abstained"),
+        ("215,938", "million", "NVDA", 2026, "operating income", "abstained"),
+    ],
+)
+async def test_http_answer_is_checked_against_cited_filing_and_xbrl(
+    app: FastAPI,
+    client: httpx.AsyncClient,
+    amount: str,
+    scale: str,
+    ticker: str,
+    year: int,
+    metric: str,
+    status: str,
+) -> None:
+    chunks = _load_chunks()
+    chunk = next(
+        chunk
+        for chunk in chunks
+        if chunk.filing_accession == NVDA_ACCESSION and "215,938" in chunk.text
+    )
+    searcher = InMemoryHybridSearcher(chunks, FakeEmbedder(dimension=64))
+    pipeline = build_sync_pipeline(
+        lambda: nullcontext(cast("Session", object())),
+        make_searcher=lambda session: searcher,
+        get_reranker=lambda: CrossEncoderReranker(_token_overlap_scorer),
+        candidate_k=50,
+    )
+    model = ScriptedAnswerModel(
+        f"{ticker} {metric} in FY{year} was ${amount} {scale}. [{chunk.chunk_id}]"
+    )
+    app.dependency_overrides[get_retriever] = lambda: ThreadpoolRetriever(pipeline)
+    app.dependency_overrides[get_answer_model] = lambda: model
+    app.dependency_overrides[get_fact_reader] = FixtureFactReader
+    response = await client.post(
+        "/ask",
+        json={
+            "question": "What was NVIDIA's total revenue in fiscal year 2026?",
+            "filters": {"ticker": "NVDA", "fiscal_year": 2026},
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.headers["x-filinglens-prompt-hash"] == prompt_hash(
+        load_prompt("answer_v2")
+    )
+    body = response.json()
+    assert body["status"] == status
+    if status == "answered":
+        (claim,) = body["claims"]
+        assert claim["fact"] == {
+            "taxonomy": "us-gaap",
+            "tag": "Revenues",
+            "unit": "USD",
+            "value": "215938000000",
+            "period_end": "2026-01-25",
+        }
+        assert body["citations"][0]["section_key"] == "item_15"
+    else:
+        assert body["answer"] is None
+        assert body["citations"] == []
+        assert body["abstain_reason"] == "verification_failed"

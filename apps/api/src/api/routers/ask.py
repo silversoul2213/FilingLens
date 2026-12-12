@@ -11,13 +11,16 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator
+from datetime import date
+from decimal import Decimal
 from typing import Annotated, Literal
 
 import structlog
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Response
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator
 
+from agents.answer_types import AbstainReason
 from api.deps import get_answer_service
 from api.errors import AppError, ErrorBody
 from api.services.ask import AnswerService, AskOutcome
@@ -65,11 +68,27 @@ class CitationOut(BaseModel):
     ticker: str
     form_type: str
     fiscal_year: int
+    cik: str | None
+
+
+class FactOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    taxonomy: str
+    tag: str
+    unit: str
+    value: Decimal
+    period_end: date
+
+    @field_serializer("value", when_used="json")
+    def _plain_decimal(self, value: Decimal) -> str:
+        return format(value, "f")
 
 
 class ClaimOut(BaseModel):
     text: str
     citation_indexes: list[int]
+    fact: FactOut | None
 
 
 class AskMetaOut(BaseModel):
@@ -87,9 +106,7 @@ class AskResponse(BaseModel):
     answer: str | None
     claims: list[ClaimOut]
     citations: list[CitationOut]
-    abstain_reason: (
-        Literal["no_chunks", "insufficient_evidence", "no_supported_claims"] | None
-    )
+    abstain_reason: AbstainReason | None
     meta: AskMetaOut
 
 
@@ -99,7 +116,11 @@ def _to_response(outcome: AskOutcome) -> AskResponse:
         status=result.status,
         answer=result.answer,
         claims=[
-            ClaimOut(text=c.text, citation_indexes=list(c.citation_indexes))
+            ClaimOut(
+                text=c.text,
+                citation_indexes=list(c.citation_indexes),
+                fact=FactOut.model_validate(c.fact) if c.fact is not None else None,
+            )
             for c in result.claims
         ],
         citations=[
@@ -114,6 +135,7 @@ def _to_response(outcome: AskOutcome) -> AskResponse:
                 ticker=c.ticker,
                 form_type=c.form_type,
                 fiscal_year=c.fiscal_year,
+                cik=c.cik,
             )
             for c in result.citations
         ],
@@ -139,9 +161,12 @@ def _filters(req: AskRequest) -> SearchFilters:
 @router.post("/ask", response_model=AskResponse)
 async def ask(
     req: AskRequest,
+    response: Response,
     service: Annotated[AnswerService, Depends(get_answer_service)],
 ) -> AskResponse:
     outcome = await service.ask(req.question, _filters(req))
+    if outcome.meta.prompt_hash:
+        response.headers["X-FilingLens-Prompt-Hash"] = outcome.meta.prompt_hash
     return _to_response(outcome)
 
 

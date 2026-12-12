@@ -32,8 +32,8 @@ const abstentionMessages = {
   verification_failed: "The proposed answer could not be verified against the filing evidence.",
 };
 
-function filingUrl(accession: string) {
-  const cik = Number(accession.slice(0, 10));
+function filingUrl({ accession, cik: registrantCik }: Citation) {
+  const cik = Number(registrantCik ?? accession.slice(0, 10));
   return `https://www.sec.gov/Archives/edgar/data/${cik}/${accession.replaceAll("-", "")}/${accession}-index.htm`;
 }
 
@@ -61,7 +61,7 @@ function SourcePanel({ source, index }: { source: Citation; index: number }) {
       </blockquote>
       <a
         className="mt-4 inline-block text-sm font-semibold text-[#075548] underline underline-offset-4"
-        href={filingUrl(source.accession)}
+        href={filingUrl(source)}
         target="_blank"
         rel="noreferrer"
       >
@@ -251,6 +251,12 @@ export function AskWorkspace() {
                           {citationIndex + 1}
                         </button>
                       ))}
+                      {claim.fact && (
+                        <p className="mt-1 break-words text-xs leading-5 text-[#496058]">
+                          XBRL · {claim.fact.taxonomy}:{claim.fact.tag} · {claim.fact.value}{" "}
+                          {claim.fact.unit} · {claim.fact.period_end}
+                        </p>
+                      )}
                     </li>
                   ))}
                 </ul>
