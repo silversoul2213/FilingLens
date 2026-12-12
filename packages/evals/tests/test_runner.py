@@ -335,6 +335,9 @@ async def test_score_counts_unsupported_numeric_and_correct_abstention() -> None
         ("Revenue was $123.46 billion.", "0", False),
         ("Revenue was $123.456 billion per share.", "0", False),
         ("Revenue was $123.456 billion, up from $110 billion.", "0", False),
+        ("Revenue was ($123.456 billion).", "0", False),
+        ("Revenue was C$123.456 billion.", "0", False),
+        ("Revenue was $123.456 billion–125 billion.", "0", False),
     ],
 )
 async def test_numeric_score_respects_scale_unit_precision_and_ambiguity(

@@ -5,6 +5,7 @@ description = "FilingLens metrics, eval runner, golden dataset (frozen)."
 requires-python = ">=3.12"
 dependencies = [
     "pydantic>=2",
+    "httpx>=0.27",
     "sqlalchemy[asyncio]>=2",
     "asyncpg>=0.29",
     "common",

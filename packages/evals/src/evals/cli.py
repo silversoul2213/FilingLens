@@ -1,9 +1,8 @@
-"""Eval CLI: ``evals validate`` and ``evals run`` (replay mode).
+"""Eval CLI: validate gold data, record responses, and score a replay.
 
 Fail-closed by design: any golden defect or replay gap prints every error to
 stderr and exits 1. ``run`` never calls live models — it replays recorded
-outcomes; the live path is a later, deliberate, human-triggered addition
-(``make eval-full``).
+outcomes. Use ``record`` to capture results from a running API on demand.
 """
 
 import argparse
@@ -21,6 +20,7 @@ from common.config import get_settings
 from evals.corpus import fetch_corpus_accessions
 from evals.golden import GoldenValidationError, verify_accessions_in_corpus
 from evals.loader import load_golden
+from evals.recording import record_answers
 from evals.runner import ReplayAnswerer, ReplayError, render_report, run_golden
 
 
@@ -76,7 +76,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
             prompt_hashes=answerer.prompt_hashes,
         )
     )
-    print(render_report(run), end="")
+    print(render_report(run, items), end="")
     if args.out:
         Path(args.out).write_text(
             "".join(result.model_dump_json() + "\n" for result in run.results),
@@ -110,10 +110,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     run.add_argument("--out", help="write per-item results JSONL here")
     run.add_argument("--git-sha", help="override the git SHA recorded in the report")
 
+    record = sub.add_parser("record", help="record responses from a running /ask API")
+    record.add_argument("--golden", required=True, help="path to the golden JSONL file")
+    record.add_argument("--out", required=True, help="new replay JSONL file")
+    record.add_argument("--api-url", default="http://localhost:8000/ask")
+
     args = parser.parse_args(argv)
     try:
         if args.command == "validate":
             return _cmd_validate(args)
+        if args.command == "record":
+            items = load_golden(Path(args.golden))
+            record_answers(items, args.api_url, Path(args.out))
+            print(f"Recorded n={len(items)} to {args.out}")
+            return 0
         return _cmd_run(args)
     except (GoldenValidationError, ReplayError) as exc:
         print(str(exc), file=sys.stderr)

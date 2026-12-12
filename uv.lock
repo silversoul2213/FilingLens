@@ -472,6 +472,7 @@ source = { editable = "packages/evals" }
 dependencies = [
     { name = "asyncpg" },
     { name = "common" },
+    { name = "httpx" },
     { name = "pydantic" },
     { name = "sqlalchemy", extra = ["asyncio"] },
 ]
@@ -480,6 +481,7 @@ dependencies = [
 requires-dist = [
     { name = "asyncpg", specifier = ">=0.29" },
     { name = "common", editable = "packages/common" },
+    { name = "httpx", specifier = ">=0.27" },
     { name = "pydantic", specifier = ">=2" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2" },
 ]

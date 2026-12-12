@@ -6,8 +6,8 @@ offline runs use ``ReplayAnswerer`` over recorded outcomes. Replay mode is
 deterministic by construction: no randomness, no clocks, stable item ordering,
 and a fail-closed replay file (missing or duplicate recordings raise instead
 of silently degrading). Reports carry the provenance the eval rules require —
-exact n per slice, mode, git SHA, model ids, prompt hashes — and say outright
-that no metrics are computed yet (Phase 3 metric functions land separately).
+exact n per slice, mode, git SHA, model ids, and prompt hashes. Quality scores
+are computed when the validated expectations are supplied to the report.
 """
 
 import json
@@ -18,6 +18,7 @@ from typing import Literal, Protocol
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from evals.golden import AnswerType, GoldenItem
+from evals.metrics.numeric import numeric_exact
 
 Mode = Literal["replay", "live"]
 _SLICES: tuple[AnswerType, ...] = ("numeric", "comparative", "unanswerable")
@@ -70,7 +71,7 @@ class EvalRun(BaseModel):
     results: tuple[ItemResult, ...]
 
 
-class _ReplayMeta(BaseModel):
+class ReplayMeta(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     kind: Literal["meta"]
@@ -78,7 +79,7 @@ class _ReplayMeta(BaseModel):
     prompt_hashes: tuple[str, ...]
 
 
-class _ReplayRecord(BaseModel):
+class ReplayRecord(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     kind: Literal["outcome"]
@@ -96,7 +97,7 @@ class ReplayAnswerer:
     keyed by exact question text.
     """
 
-    def __init__(self, meta: _ReplayMeta, outcomes: dict[str, AskOutcome]) -> None:
+    def __init__(self, meta: ReplayMeta, outcomes: dict[str, AskOutcome]) -> None:
         self._meta = meta
         self._outcomes = outcomes
 
@@ -123,7 +124,7 @@ class ReplayAnswerer:
             raise ReplayError(f"replay file is empty: {path}")
         first_lineno, first_raw = lines[0]
         try:
-            meta = _ReplayMeta.model_validate(json.loads(first_raw))
+            meta = ReplayMeta.model_validate(json.loads(first_raw))
         except (json.JSONDecodeError, ValidationError) as exc:
             raise ReplayError(
                 f"line {first_lineno}: first line must be the meta record "
@@ -132,7 +133,7 @@ class ReplayAnswerer:
         outcomes: dict[str, AskOutcome] = {}
         for lineno, raw in lines[1:]:
             try:
-                record = _ReplayRecord.model_validate(json.loads(raw))
+                record = ReplayRecord.model_validate(json.loads(raw))
             except (json.JSONDecodeError, ValidationError) as exc:
                 raise ReplayError(
                     f"line {lineno}: bad outcome record — {exc}"
@@ -184,7 +185,7 @@ async def run_golden(
     )
 
 
-def render_report(run: EvalRun) -> str:
+def render_report(run: EvalRun, items: Sequence[GoldenItem] | None = None) -> str:
     """Human-readable per-slice report; exact n everywhere, no percentages."""
     lines = [
         "FilingLens eval report",
@@ -200,8 +201,45 @@ def render_report(run: EvalRun) -> str:
             f"  {slice_name:<13} n={len(in_slice)}  "
             f"answered={len(in_slice) - abstained}  abstained={abstained}"
         )
-    lines.append(
-        "no metrics computed — Phase 3 metric functions land separately; "
-        "this run records response shapes only"
-    )
+    if items is None:
+        lines.append("no metrics computed — supply the validated gold items to score")
+    else:
+        lines.extend(_score_lines(run, items))
     return "\n".join(lines) + "\n"
+
+
+def _score_lines(run: EvalRun, items: Sequence[GoldenItem]) -> list[str]:
+    gold = {item.id: item for item in items}
+    if gold.keys() != {result.item_id for result in run.results}:
+        raise ReplayError("run and golden item IDs differ")
+
+    numeric_hits = numeric_total = 0
+    citation_hits = citation_total = 0
+    abstention_hits = abstention_total = 0
+    for result in run.results:
+        outcome = result.outcome
+        item = gold[result.item_id]
+        if item.answer_type == "unanswerable":
+            abstention_total += 1
+            abstention_hits += int(
+                outcome.abstained
+                and outcome.answer_text is None
+                and not outcome.citations
+            )
+        else:
+            numeric_total += 1
+            numeric_hits += int(
+                not outcome.abstained and numeric_exact(item, outcome.answer_text or "")
+            )
+
+        citations = {
+            (source.accession, source.section_key) for source in outcome.citations
+        }
+        citation_total += len(citations)
+        citation_hits += sum(accession == item.accession for accession, _ in citations)
+
+    return [
+        f"numeric exactness={numeric_hits}/{numeric_total}",
+        f"filing citation precision={citation_hits}/{citation_total}",
+        f"correct abstention={abstention_hits}/{abstention_total}",
+    ]
