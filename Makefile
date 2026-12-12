@@ -5,6 +5,9 @@
 .PHONY: setup dev test-fast test test-api test-web e2e e2e-live lint typecheck \
         eval eval-full gate api-types record-cassettes migrate backfill
 
+GOLDEN ?= packages/evals/golden/golden_v1.jsonl
+REPLAY ?= data/evals/replay.jsonl
+
 setup:
 	uv python install 3.12
 	uv sync --all-packages --all-groups
@@ -15,16 +18,16 @@ setup:
 		echo "⏳ pnpm/web workspace lands in Phase 0 task 2 — skipping pnpm install"; \
 	fi
 
-# Brings up local infra (Postgres/pgvector) + the web dev server. The API
-# (uvicorn) is not runnable yet — it lands in a later Phase 0 task; this target
-# says so rather than pretending. Docker runs via Colima here (see
-# docs/ENVIRONMENT.md, incl. the DNS gotcha) — `docker info` is the readiness gate.
+# Wait for Postgres, apply any pending migrations, then start the local app.
 dev:
 	@docker info >/dev/null 2>&1 || { echo "❌ Docker unreachable — is Colima running? Try: colima start  (see docs/ENVIRONMENT.md)"; exit 1; }
-	docker compose up -d db
-	@echo "ℹ️  Postgres (pgvector) is starting on localhost:$${POSTGRES_PORT:-5432} (check: docker compose ps)."
-	@echo "ℹ️  The API (uvicorn) is not runnable yet — it lands in a later Phase 0 task. 'make dev' brings up infra + web only."
-	pnpm --filter web dev
+	docker compose up -d --wait db
+	uv run --locked alembic -c apps/api/alembic.ini upgrade head
+	@uv run --locked --group models uvicorn --factory api.main:create_app --host 127.0.0.1 & \
+	api_pid=$$!; \
+	trap 'kill "$$api_pid" 2>/dev/null || true' EXIT; \
+	trap 'exit 130' INT TERM; \
+	pnpm --filter web dev --hostname localhost
 
 test-fast:
 	uv run pytest -m "not integration and not live"
@@ -93,10 +96,16 @@ typecheck:
 	[ -z "$$dirs" ] || uv run mypy $$dirs
 
 eval:
-	@echo "stub: dev-subset eval — no golden dataset until Phase 3"
+	@if [ -f "$(GOLDEN)" ] && [ -f "$(REPLAY)" ]; then \
+		uv run --locked python -m evals run --golden "$(GOLDEN)" --replay "$(REPLAY)"; \
+	else \
+		echo "Replay pending. Supply the authored GOLDEN and recorded REPLAY files to score answers."; \
+	fi
 
 eval-full:
-	@echo "stub: full live eval — no golden dataset until Phase 3 (and costs money; ask first)"
+	mkdir -p "$$(dirname "$(REPLAY)")"
+	uv run --locked python -m evals record --golden "$(GOLDEN)" --out "$(REPLAY)"
+	$(MAKE) eval GOLDEN="$(GOLDEN)" REPLAY="$(REPLAY)"
 
 gate:
 	$(MAKE) lint

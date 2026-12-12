@@ -1,9 +1,8 @@
 name: filinglens
 
 # Infra-only stack: Postgres (pgvector) for the app, plus an OPTIONAL langfuse
-# profile (off by default). The apps run as local processes (Next dev, and the
-# API once it exists in a later task) — not containerized here (that's a Phase 9
-# concern). Interpolation defaults (${VAR:-default}) keep `docker compose config`
+# profile (off by default). Next.js and the API run as local processes.
+# Interpolation defaults (${VAR:-default}) keep `docker compose config`
 # and `up` working on a fresh clone with no .env; .env.example documents overrides.
 #
 # Docker runs via Colima on this machine — run `colima start` first, and mind the

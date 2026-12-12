@@ -1,6 +1,6 @@
 # FilingLens
 
-**A verified SEC-filings analyst — designed so that every number is re-derived from source data and cited, or the system abstains.**
+**Ask questions about SEC annual reports and inspect the filing evidence behind each answer.**
 
 ![Status](https://img.shields.io/badge/status-Phase%200%20complete%20·%20Phase%201%20in%20progress-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
@@ -17,54 +17,43 @@ when a claim cannot be supported, the system is designed to **abstain rather tha
 financial-QA system you can actually trust with a number, because the number is provenance-carrying by
 construction rather than by hope.
 
-The project is being built **phase by phase under strict test-driven development**, with an evaluation harness
-and a hand-authored golden dataset constructed _before_ the features they measure. This README describes the
-**complete designed system and its ambition** — and is scrupulously honest about **exactly what runs today.**
-See [Project status](#project-status) for the ground truth.
+The local demo covers annual reports for Apple, Microsoft, NVIDIA, Alphabet, and Meta. It retrieves SEC
+excerpts with hybrid search and checks supported annual monetary claims against the cited filing's XBRL facts.
+The browser opens the exact excerpt and reports abstention when a proposed answer fails verification.
 
 ---
 
 ## Project status
 
-> **Currently at Phase 1 of 11** (Phases 0–10). **Phase 0 — Foundations & walking skeleton — is built and
-> gate-passed** (`phase-0-complete`, 2026-07-08). Phase 1 — EDGAR ingestion — is the current phase: its
-> `EdgarClient`, section parser, and XBRL facts loader are built and unit-tested and a 5-company backfill
-> loads clean, but the phase gate has not yet run. The retrieval **algorithms** (chunker, RRF hybrid fusion,
-> reranker) are also built and unit-tested against fixtures, with their live pgvector + FTS index and real
-> bge models not yet wired. Everything from the answerer onward is **designed and planned, not yet built** —
-> no router, deep-path agent, or verifier is operational today.
+> Phase 0 has passed its gate. The local demo from the [three-day sprint](docs/SPRINT_PLAN.md) includes
+> ingestion, hybrid retrieval, the cited ask API, the browser experience, and a verifier for selected annual
+> amounts. Phase 1 is still the current formal phase.
 
 This status table is the honest core of the README. It maps directly to the single source of truth,
 [`docs/METRICS.md`](docs/METRICS.md), and the full plan in [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md).
 
 **Legend:** ✅ Built (gate-passed) · 🟡 In progress · ⚪ Planned (designed, not built)
 
-| Phase  | Name                                            | Status             | Notes                                                                                                                                                                                             |
-| ------ | ----------------------------------------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **0**  | Foundations & walking skeleton                  | ✅ **Built**       | Gate passed 2026-07-08 (`phase-0-complete`). CI green on PR #1; qa-gatekeeper + code-reviewer PASS. One request flows web → API → DB.                                                             |
-| **1**  | EDGAR ingestion & parsing                       | 🟡 **In progress** | Current phase. `EdgarClient` (≤ 10 req/s), submissions discovery, thin section parser, and XBRL facts loader implemented and unit-tested; 5-company backfill loads clean. Phase gate not yet run. |
-| **2**  | Chunking, indexing, hybrid retrieval + reranker | ⚪ Planned         | Section-aware chunker, bge embedder, pgvector + FTS hybrid search (RRF), cross-encoder reranker, retrieval golden set.                                                                            |
-| **3**  | Golden QA dataset, eval harness, tracing        | ⚪ Planned         | The measurement system, built before the features. Hand-authored golden set, metrics library, Langfuse + cost meter. _(Portfolio crown jewel.)_                                                   |
-| **4**  | Fast path: cited answerer + `/ask` API          | ⚪ Planned         | Contract-first SSE `/ask`, retrieve → rerank → small-model cited answer, semantic cache, prompt registry.                                                                                         |
-| **5**  | Router cascade                                  | ⚪ Planned         | Fine-tuned classifier deciding fast vs deep, with an expensive-by-default fail-safe.                                                                                                              |
-| **6**  | Frontend v1: the ask experience                 | ⚪ Planned         | Streamed cited answer, citation chips → source panel, abstention state, meta badge.                                                                                                               |
-| **7**  | Deep path: planner, agents, table engine        | ⚪ Planned         | Typed agent loop, planner, retrieval agent, deterministic **TableAgent** (DSL → pandas over facts), synthesizer.                                                                                  |
-| **8**  | Verifier, abstention, ablation study            | ⚪ Planned         | Per-claim NLI + numeric re-derivation with retry-or-abstain; perturbation set; cost/quality ablation matrix; first sealed-holdout run. _(The differentiator.)_                                    |
-| **9**  | Frontend v2 + LLMOps hardening                  | ⚪ Planned         | Risk-factor YoY diff, per-claim verification badges, rate limiting + budget caps, nightly eval alarm.                                                                                             |
-| **10** | Ship: deploy, README, demo, writeup             | ⚪ Planned         | Deployed demo, actuals-only README, 3-minute demo, blog writeup.                                                                                                                                  |
-
-A compressed **3-day sprint** ([`docs/SPRINT_PLAN.md`](docs/SPRINT_PLAN.md)) is threading a _thin vertical
-slice_ — ingest 5 companies → index → cited `/ask` → verifier → web UI — ahead of the full phase order, so a
-demo-able thread exists early. Those slice pieces remain **In progress / Planned** until their gate passes and
-`docs/METRICS.md` records them: the status table above, not the sprint's ambition, is what is true right now.
+| Phase  | Name                                            | Status         | Notes                                                                                                                                 |
+| ------ | ----------------------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| **0**  | Foundations & walking skeleton                  | ✅ **Built**   | Gate passed 2026-07-08 (`phase-0-complete`). CI green on PR #1; qa-gatekeeper + code-reviewer PASS. One request flows web → API → DB. |
+| **1**  | EDGAR ingestion & parsing                       | 🟡 In progress | Five-company annual backfill, normalized filing sections, and XBRL facts. The formal gate requires the broader corpus.                |
+| **2**  | Chunking, indexing, hybrid retrieval + reranker | 🟡 In progress | pgvector, FTS, BGE embeddings, RRF fusion, and cross-encoder reranking run against the local index.                                   |
+| **3**  | Golden QA dataset, eval harness, tracing        | 🟡 In progress | Draft questions, validation, recording, and replay scores. Gold answers and tracing are pending.                                      |
+| **4**  | Fast path with the cited ask API                | 🟡 In progress | JSON and SSE endpoints run a versioned answer prompt and return filing citations or abstention.                                       |
+| **5**  | Router cascade                                  | ⚪ Planned     | Fine-tuned classifier deciding fast vs deep, with an expensive-by-default fail-safe.                                                  |
+| **6**  | Frontend v1                                     | 🟡 In progress | Ask form, filing filters, streamed result, citation excerpts, XBRL evidence, and abstention.                                          |
+| **7**  | Deep path: planner, agents, table engine        | ⚪ Planned     | Typed agent loop, planner, retrieval agent, deterministic **TableAgent** (DSL → pandas over facts), synthesizer.                      |
+| **8**  | Verifier, abstention, ablation study            | 🟡 In progress | The demo checks selected annual amounts with XBRL and checks qualitative answers against complete cited sentences.                    |
+| **9**  | Frontend v2 + LLMOps hardening                  | ⚪ Planned     | Risk-factor YoY diff, per-claim verification badges, rate limiting + budget caps, nightly eval alarm.                                 |
+| **10** | Ship: deploy, README, demo, writeup             | ⚪ Planned     | Deployed demo, actuals-only README, 3-minute demo, blog writeup.                                                                      |
 
 ---
 
 ## Architecture
 
-This section describes the **complete designed system**. Today the Phase 0 skeleton and the Phase 1
-ingestion spine are built; the online answering pipeline below is still designed, not built (see
-[Project status](#project-status)). Each stage is tagged with the phase that delivers it.
+The diagrams describe the full design. In the local demo, the ask API uses hybrid retrieval, cited
+synthesis, and deterministic verification. The phase table tracks progress on the wider design.
 
 The shape is two pipelines meeting at one Postgres datastore:
 
@@ -128,9 +117,9 @@ flowchart TB
 1. **Router cascade** _(Phase 5, planned)._ A small fine-tuned classifier will decide whether a query needs the
    cheap fast path or the analytical deep path. Its fail-safe direction is deliberately _expensive, not wrong_:
    low confidence or any numeric signal routes to the deep path rather than risk an uncited number.
-2. **Fast path** _(Phase 4, planned)._ Hybrid retrieval (dense + keyword) → cross-encoder rerank → a
-   small model (Haiku) that answers in a strict `[accession:section]` citation format, refusing when no chunk
-   supports the claim. A semantic cache is designed to replay near-duplicate questions cheaply.
+2. **Fast path** _(Phase 4)._ Hybrid retrieval and cross-encoder reranking feed a small model
+   (Haiku). The model cites chunks with `[accession:section:chunk_index]` tags and can abstain.
+   The planned semantic cache will replay near-duplicate questions.
 3. **Deep path** _(Phase 7, planned)._ A typed, framework-free agent loop: a planner decomposes the question; a
    retrieval agent gathers evidence per sub-query; a deterministic **TableAgent** translates the question into a
    validated query DSL executed by **pandas over the facts table** (never LLM-generated code), returning
@@ -225,7 +214,7 @@ tagged accordingly.
 - **Money is `Decimal`, never float _(in force today, in `packages/common`)_.** Datetimes are timezone-aware
   UTC. Fiscal vs calendar year is explicit in every name (`fiscal_year`, not `year`).
 - **EDGAR access will be polite by contract _(Phase 1)_:** ≤ 10 req/s, a real User-Agent with a contact email,
-  only through `EdgarClient` — the client that enforces this is not yet built.
+  through `EdgarClient`, which applies the project's rate limit and contact header.
 - **Retrieved filing text will be treated as untrusted data, never instructions** _(prompt-injection posture,
   binding on the retrieval/answer path as it is built)_.
 - **Audit trail:** conventional commits + `phase-N-complete` tags and an append-only `docs/METRICS.md`
@@ -237,8 +226,7 @@ tagged accordingly.
 ## Hugging Face NLP task mapping
 
 The complete designed system maps onto eight Hugging Face task families. This is what makes FilingLens a
-breadth-of-NLP project rather than a single-model wrapper. **All eight are part of the designed pipeline and
-planned; none is built yet** (Phase 0 is infrastructure only). "Phase" is where the component is built —
+breadth-of-NLP project. "Phase" is where the component is built —
 several are then _consumed_ by a later phase.
 
 | #   | HF task family                               | Where in FilingLens                                                                               | Model / method (planned)                                        | Phase         |
@@ -290,9 +278,8 @@ Where a metric has not been measured, it says so.
 
 ### Measured actuals
 
-> Copied verbatim from [`docs/METRICS.md`](docs/METRICS.md). These four Phase-0 foundation metrics are the
-> **only** measured numbers so far. Ingestion, retrieval, answer, verifier, cost, and latency metrics are
-> **not yet measured** (their features are not built).
+> The following foundation metrics are from the Phase 0 gate. The
+> [scoreboard](docs/METRICS.md) also records later corpus and verifier checks.
 
 | Date       | Phase | Metric                                                | Target   | **Actual**                 | n         |
 | ---------- | ----- | ----------------------------------------------------- | -------- | -------------------------- | --------- |
@@ -304,8 +291,7 @@ Where a metric has not been measured, it says so.
 Phase 0 gate summary: 30 tests passed / 1 integration-skipped offline (29 of which run under `make test-fast`) ·
 coverage 96.7% local (98.5% CI with the pgvector service) · qa-gatekeeper **PASS** · code-reviewer **APPROVED**.
 
-_Only the four Phase-0 foundation metrics above are measured. Every other metric — ingestion, retrieval,
-answer, verifier, cost, latency, router — is **not yet measured.**_
+Golden-set quality scores are pending the completed hand-authored dataset and a recording.
 
 ---
 
@@ -334,84 +320,62 @@ CI offline and free; small models run on CPU during development.
 ```
 FilingLens/
 ├── apps/
-│   ├── api/          FastAPI service (routers → services → repos)      ✅ /health skeleton built
-│   └── web/          Next.js App Router app                            ✅ health-badge shell built
+│   ├── api/          FastAPI health, JSON ask, and SSE ask endpoints
+│   └── web/          Next.js ask form and filing evidence panel
 └── packages/
-    ├── common/       settings, logging, Decimal money, cost meter      ✅ built
-    ├── ingestion/    EdgarClient, section parser, XBRL loader, backfill 🟡 built · gate pending (Phase 1)
-    ├── retrieval/    chunker, RRF hybrid fusion, reranker (in-memory)   🟡 algorithms built (Phase 2)
-    ├── agents/       planned: router, planner, table/retrieval agents,  ⚪ scaffold (Phases 5, 7, 8)
-    │                 synthesizer, verifier
-    └── evals/        planned: metrics, runner, hand-authored golden     ⚪ scaffold (Phase 3)
-                      set, sealed holdout, perturbation set
-                      (golden frozen / holdout sealed at the Phase 3 gate)
+    ├── common/       Settings, logging, retrieval contracts, Decimal money
+    ├── ingestion/    EDGAR client, section parser, XBRL loader, backfill
+    ├── retrieval/    Chunking, pgvector, full-text search, RRF, reranking
+    ├── agents/       Context assembly, synthesis, citations, and verification
+    └── evals/        Golden drafts, validation, recording, replay, and scores
 docs/METRICS.md            living scoreboard — current phase, targets vs actuals, threshold log
 IMPLEMENTATION_PLAN.md     phase-by-phase plan and full architecture
 docs/SPRINT_PLAN.md        the compressed 3-day thin-slice execution plan
 docs/PROJECT_FACTS.md      pinned universe (tickers ↔ CIKs ↔ XBRL revenue tags), sector, contact
 ```
 
-Today `apps/api`, `apps/web`, `packages/common`, `packages/ingestion`, and `packages/retrieval` contain
-implemented code; `packages/agents` and `packages/evals` remain typed scaffolds (only `__init__.py` +
-`py.typed`) awaiting their phase.
-
 ## Running it locally
 
-Prerequisites: Python 3.12, Node ≥ 20, `uv`, `pnpm`, and Docker (via Colima on macOS — run `colima start`
-first; see [`docs/ENVIRONMENT.md`](docs/ENVIRONMENT.md)).
+Install Python 3.12, Node 20 or newer, `uv`, `pnpm`, and Docker. Start Docker before running
+the app. On macOS with Colima, see [the environment notes](docs/ENVIRONMENT.md).
+
+1. Run `make setup` and copy `.env.example` to `.env` if you are starting from a fresh clone.
+2. Set `ANTHROPIC_API_KEY` in `.env` to enable the answer model. Set an EDGAR contact in
+   `EDGAR_USER_AGENT` before ingesting filings.
+3. Run `make dev`. It starts Postgres, applies migrations, and launches the API and web app.
+4. Run `make backfill` from a second terminal if the database is empty. Open
+   [localhost:3000](http://localhost:3000) and choose an example question to try the ask flow.
+
+`POST /ask` returns JSON. `POST /ask/stream` sends heartbeats while the pipeline runs and
+emits the final answer or abstention after verification.
+
+## Evaluation
+
+The [25-question draft](packages/evals/drafts/golden_draft.jsonl) is ready for the maintainer to
+fill from source XBRL using the [authoring guide](packages/evals/drafts/README.md).
+After authoring, validate the file and check its accessions against the corpus. Run a paid
+recording explicitly, then rerun the scores offline with the saved answers.
 
 ```bash
-make setup       # install everything: uv sync + pnpm install + pre-commit
-make dev         # docker compose up (postgres+pgvector, langfuse) + API + web
-make test-fast   # unit tests only, offline, < 60s
-make test        # full suite: unit + integration (needs make dev services)
-make lint        # ruff + eslint
-make typecheck   # mypy --strict + tsc --noEmit
-make gate        # lint + typecheck + test + eval — what CI and /phase-gate run
+uv run python -m evals validate packages/evals/golden/golden_v1.jsonl --check-corpus
+make eval-full  # calls the running ask API and can incur model charges
+make eval       # scores the saved replay offline
 ```
 
-What works end-to-end today: `make dev` brings up the stack, the API serves `/health` (checking the DB), and
-the Next.js page renders that health status live. That is the Phase 0 walking skeleton — deliberately thin, and
-the honest current extent of the running system.
+Scores are numeric exactness for USD and USD/share, filing citation precision by accession,
+and correct abstention on unanswerable items. Reports carry the model IDs, prompt hashes,
+and denominators. The [scoreboard](docs/METRICS.md) records measured results.
 
----
+## Demo scope
 
-## Limitations & honest current state
-
-Naming the limits is the point, not an apology.
-
-- **Only Phase 0 has passed its gate.** The Phase 0 walking skeleton — a `/health` API with DB check,
-  request-id middleware, an error-envelope taxonomy, CORS, and a Next.js page that renders live health — is
-  gate-passed. Phase 1 ingestion is built and a 5-company backfill loads clean, and the retrieval algorithms
-  are unit-tested, but neither has passed a phase gate yet. **There is no answering, router, or verifier
-  running yet**, and retrieval is not yet wired to a live index.
-- **The headline capabilities are designed, not demonstrated.** The verifier, the deterministic table engine,
-  the router cascade, and the deep-path agents are specified in detail in the plan and are the reason the
-  project exists — but nothing about the running system proves them yet. Treat every claim about them as
-  _design intent_ until `docs/METRICS.md` shows a measured result.
-- **Deliberately narrow scope to start.** The pinned universe is **5 US large-cap tech companies** (AAPL, MSFT,
-  NVDA, GOOGL, META), 10-K/10-Q only, amendments recorded but ignored in v1. The first golden set is
-  hand-authored: **~25 questions** in the 3-day sprint slice, growing toward the full Phase-3 target of
-  **100–150 items** — small `n` by design, because a human derives every gold number from source XBRL rather
-  than generating it.
-- **No metrics above the foundation exist.** Retrieval quality, answer faithfulness, numeric exactness, verifier
-  catch-rate, cost reduction, and latency are all **not yet measured.** Any number for them in this README would
-  be fabricated; there are none.
-- **Known hard parts, acknowledged up front.** EDGAR HTML is genuinely hostile to parse (95% with logged
-  failures is the target, not 100%); XBRL values are raw units where fiscal-vs-calendar alignment is where
-  financial QA dies; and overfitting a small golden set is a real risk — hence the sealed holdout and
-  eval-auditor.
-
-### What's next
-
-Phase 1 (current): `EdgarClient` with a ≤ 10 req/s token bucket, submissions-API filing discovery, a
-two-strategy section parser, and the XBRL facts loader are implemented under TDD against committed fixtures,
-and a 5-company backfill loads clean; the phase gate is still to run. From there: wire the hybrid retrieval
-index + reranker over real filings (Phase 2), the golden dataset and eval harness (Phase 3), the cited
-fast-path `/ask` (Phase 4), and onward to the router, deep path, and verifier that make the numbers mean
-something.
-
----
+- The verifier supports consolidated annual revenue, net income, operating income, R&D
+  expense, total assets, and diluted EPS. It checks the quoted amount against the same
+  annual filing's XBRL fact and shows the raw value and tag alongside the answer.
+- Qualitative answers use complete number-free sentences found in the cited excerpt.
+  The demo abstains when any proposed claim fails verification.
+- Quarterly facts, calculated comparisons, and paraphrase verification remain planned.
+  The [implementation plan](IMPLEMENTATION_PLAN.md) covers formal phases, the router,
+  analytical agents, tracing, ablation studies, and deployment.
 
 ## License
 
