@@ -3,7 +3,7 @@
 ``python -m ingestion.backfill --all`` (or ``--ticker AAPL``). All sec.gov traffic
 goes through the rate-limited ``EdgarClient`` (a real User-Agent is required — the
 run refuses to start while it's still the placeholder). Per company: submissions +
-XBRL facts are parsed and persisted, then each 10-K's HTML is fetched and its
+XBRL facts are parsed and persisted, then each selected filing's HTML is fetched and its
 sections parsed and persisted, then each section is chunked, embedded, and its
 chunks persisted. Everything is idempotent (ON CONFLICT DO NOTHING), so re-running
 is safe; a section-parse failure on one filing is logged and skipped (thin scope —
@@ -49,7 +49,13 @@ from ingestion.persistence import (
 )
 from ingestion.submissions import ParsedFiling, discover_filings, submission_archives
 from ingestion.universe import SPRINT_UNIVERSE, Company, company_for
-from ingestion.xbrl import ParsedFact, parse_company_facts
+from ingestion.xbrl import (
+    ParsedFact,
+    parse_company_facts,
+    parse_quarter_facts,
+    quarter_contexts,
+    read_concepts,
+)
 from retrieval.bge import BgeEmbedder
 from retrieval.chunker import chunk_section
 
@@ -81,20 +87,38 @@ async def fetch_and_parse_company(
     api_base_url: str,
     archives_base_url: str,
     since_fy: int | None = None,
+    form_type: str = "10-K",
 ) -> tuple[list[ParsedFiling], list[ParsedFact]]:
     """Fetch a company's submissions + companyfacts and parse both."""
+    if form_type not in {"10-K", "10-Q"}:
+        raise ValueError(f"Unsupported filing form: {form_type}")
     submissions = await fetcher.get_text(submissions_url(api_base_url, company))
+    companyfacts = await fetcher.get_text(companyfacts_url(api_base_url, company))
+    concepts = read_concepts(companyfacts) if form_type == "10-Q" else {}
+    quarters = quarter_contexts(company, concepts) if form_type == "10-Q" else None
     pages = [submissions]
     if since_fy is not None:
-        for name in submission_archives(company, submissions, since_fy):
+        earliest = since_fy if quarters is None else since_fy - 1
+        for name in submission_archives(company, submissions, earliest):
             pages.append(await fetcher.get_text(f"{api_base_url}/submissions/{name}"))
     by_accession: dict[str, ParsedFiling] = {}
     for page in pages:
         for filing in discover_filings(
-            company, page, archives_base_url=archives_base_url, since_fy=since_fy
+            company,
+            page,
+            archives_base_url=archives_base_url,
+            since_fy=since_fy,
+            quarters=quarters,
         ):
             by_accession.setdefault(filing.accession_number, filing)
-    companyfacts = await fetcher.get_text(companyfacts_url(api_base_url, company))
+    if quarters is not None:
+        contexts = {}
+        for filing in by_accession.values():
+            key = (filing.accession_number, filing.period_end_date.isoformat())
+            contexts[key] = quarters[key]
+        return list(by_accession.values()), parse_quarter_facts(
+            company, concepts, contexts
+        )
     facts = parse_company_facts(company, companyfacts)
     if since_fy is not None:
         facts = [fact for fact in facts if fact.accession_number in by_accession]
@@ -126,7 +150,7 @@ async def _load_sections(
         try:
             async with session.begin_nested():
                 html = await fetcher.get_text(filing.primary_doc_url)
-                sections = parse_sections(html)
+                sections = parse_sections(html, form_type=filing.form_type)
                 if rebuild:  # parse succeeded — now it is safe to drop the old rows
                     await delete_chunks_for_filing(session, filing_id)
                     await delete_sections_for_filing(session, filing_id)
@@ -220,6 +244,7 @@ async def backfill(
     rebuild_chunks: bool = False,
     rebuild_sections: bool = False,
     since_fy: int | None = None,
+    form_type: str = "10-K",
 ) -> dict[str, BackfillCounts]:
     """Fetch/parse/persist each company; return (filings, facts, sections, chunks).
 
@@ -237,6 +262,7 @@ async def backfill(
             api_base_url=api_base_url,
             archives_base_url=archives_base_url,
             since_fy=since_fy,
+            form_type=form_type,
         )
         n_filings = await persist_filings(session, filings)
         n_facts = await persist_facts(session, facts)
@@ -279,8 +305,9 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     parser.add_argument(
         "--since-fy",
         type=int,
-        help="search SEC archives for annual filings from this fiscal year onward",
+        help="search SEC archives for filings from this fiscal year onward",
     )
+    parser.add_argument("--form", choices=("10-K", "10-Q"), default="10-K")
     args = parser.parse_args(argv)
     if (
         args.since_fy is not None
@@ -325,6 +352,7 @@ async def _amain(argv: Sequence[str]) -> None:
                     rebuild_chunks=args.rebuild_chunks,
                     rebuild_sections=args.rebuild_sections,
                     since_fy=args.since_fy,
+                    form_type=args.form,
                 )
     finally:
         await engine.dispose()

@@ -1,4 +1,6 @@
-"""Thin 10-K section parser — HTML → canonical Item sections.
+"""SEC filing section parser — HTML → canonical Item sections.
+
+Quarterly filings scope each Item to Part I or Part II.
 
 Thin scope (spot-check, log failures, do NOT chase accuracy): normalize the
 filing HTML to plain text, locate the body's ``Item N.`` headers, and slice the
@@ -71,9 +73,64 @@ def normalize_filing_html(html: str) -> str:
     return text.strip()
 
 
-def parse_sections(html: str) -> list[ParsedSection]:
-    """Parse a 10-K's HTML into non-overlapping canonical Item sections."""
+# Inline tags can split a word across normalized lines (e.g. FINANCI / AL).
+# A page's running "PART I / Item 1" label has no dotted item heading.
+_QUARTER_CAPTIONS = "|".join(
+    r"\s*".join(caption) for caption in ("financialinformation", "otherinformation")
+)
+_QUARTER_PART = re.compile(
+    rf"(?im)^[ \t]*part[ \t]+(ii|i)\b[\s.\-–—:]*"
+    rf"(?:{_QUARTER_CAPTIONS})?(?=\s*item\s+\d+[a-z]?\.)"
+)
+
+
+def _quarter_sections(text: str) -> list[ParsedSection]:
+    # The contents table precedes the body. Only accept a complete final pair.
+    parts = list(_QUARTER_PART.finditer(text))
+    if [m[1].lower() for m in parts[-2:]] != ["i", "ii"]:
+        raise ValueError("expected a 10-Q body with Part I and Part II")
+    first, second = parts[-2:]
+    sections: list[ParsedSection] = []
+    for part, end in ((first, second.start()), (second, len(text))):
+        numeral = part[1].lower()
+        items = [
+            m
+            for m in _ITEM_HEADER.finditer(text, part.end(), end)
+            if text[m.start() - 1] == "\n"
+        ]
+        tokens = [m[1].upper() for m in items]
+        allowed = (
+            ["1", "2", "3", "4"]
+            if numeral == "i"
+            else ["1", "1A", "2", "3", "4", "5", "6"]
+        )
+        if not tokens or tokens != [t for t in allowed if t in tokens]:
+            raise ValueError(f"ambiguous item order in 10-Q Part {numeral}: {tokens}")
+        if numeral == "i" and tokens[0] != "1":
+            raise ValueError("missing 10-Q financial statements Item 1")
+        for i, item in enumerate(items):
+            start = item.start()
+            stop = items[i + 1].start() if i + 1 < len(items) else end
+            body = text[start:stop]
+            sections.append(
+                ParsedSection(
+                    f"part_{numeral}_item_{item[1].lower()}",
+                    " ".join(body[:120].split()),
+                    start,
+                    stop,
+                    body,
+                )
+            )
+    return sections
+
+
+def parse_sections(html: str, *, form_type: str = "10-K") -> list[ParsedSection]:
+    """Extract canonical sections with offsets into the normalized filing text."""
     text = normalize_filing_html(html)
+    if form_type == "10-Q":
+        return _quarter_sections(text)
+    if form_type != "10-K":
+        raise ValueError(f"Unsupported filing form: {form_type}")
     # Only a header that STARTS its line is a real section boundary. The same
     # "Item 1A." string mid-sentence (a cross-reference) or in a running page
     # header also matches _ITEM_HEADER but is not a section start; this one signal

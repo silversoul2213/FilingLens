@@ -152,4 +152,6 @@ def scope_question(question: str, filters: SearchFilters) -> QuestionScope:
         )
         else None
     )
+    if lookup is not None:
+        constrained = replace(constrained, form_type="10-K")
     return QuestionScope(constrained, lookup, conflicts, requests_amount)
