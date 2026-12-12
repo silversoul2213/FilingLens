@@ -44,17 +44,49 @@ class CrossEncoderReranker:
         """
         if top_k <= 0:
             raise ValueError("top_k must be positive")
+        if not chunks:
+            return []
+        texts = [item.chunk.text for item in chunks]
+        scores = (
+            self._scorer.score_many(query, texts)
+            if isinstance(self._scorer, _CrossEncoderScorer)
+            else [self._scorer(query, text) for text in texts]
+        )
         rescored = [
             RetrievedChunk(
                 chunk=rc.chunk,
-                score=self._scorer(query, rc.chunk.text),
+                score=score,
                 dense_rank=rc.dense_rank,
                 lexical_rank=rc.lexical_rank,
             )
-            for rc in chunks
+            for rc, score in zip(chunks, scores, strict=True)
         ]
         rescored.sort(key=lambda rc: (-rc.score, rc.chunk.chunk_id))
         return rescored[:top_k]
+
+
+class _CrossEncoderScorer:
+    def __init__(
+        self, predict: Predict, count_tokens: CountTokens, max_length: int
+    ) -> None:
+        self._predict = predict
+        self._count_tokens = count_tokens
+        self._max_length = max_length
+
+    def __call__(self, query: str, text: str) -> float:
+        return self.score_many(query, [text])[0]
+
+    def score_many(self, query: str, texts: Sequence[str]) -> list[float]:
+        pairs = [(query, text) for text in texts]
+        for pair in pairs:
+            n_tokens = self._count_tokens(*pair)
+            if n_tokens > self._max_length:
+                _log.warning(
+                    "cross_encoder_input_truncated",
+                    tokens=n_tokens,
+                    max_length=self._max_length,
+                )
+        return self._predict(pairs)
 
 
 def cross_encoder_scorer(
@@ -75,17 +107,7 @@ def cross_encoder_scorer(
     if predict is None or count_tokens is None:
         predict, count_tokens = _load_cross_encoder(model_name, max_length)
 
-    def score(query: str, text: str) -> float:
-        n_tokens = count_tokens(query, text)
-        if n_tokens > max_length:
-            _log.warning(
-                "cross_encoder_input_truncated",
-                tokens=n_tokens,
-                max_length=max_length,
-            )
-        return predict([(query, text)])[0]
-
-    return score
+    return _CrossEncoderScorer(predict, count_tokens, max_length)
 
 
 def _load_cross_encoder(
@@ -97,7 +119,7 @@ def _load_cross_encoder(
     model = CrossEncoder(model_name, max_length=max_length)
 
     def predict(pairs: list[tuple[str, str]]) -> list[float]:
-        return [float(s) for s in model.predict(pairs)]
+        return [float(s) for s in model.predict(pairs, batch_size=8)]
 
     def count_tokens(query: str, text: str) -> int:
         return len(model.tokenizer(query, text)["input_ids"])

@@ -111,3 +111,27 @@ def test_empty_input_returns_empty() -> None:
 def test_nonpositive_top_k_raises() -> None:
     with pytest.raises(ValueError):
         CrossEncoderReranker(SCORER).rerank("q", INPUTS, top_k=0)
+
+
+def test_cross_encoder_predicts_the_candidate_list_in_one_call() -> None:
+    from retrieval.reranker import cross_encoder_scorer
+
+    calls: list[list[tuple[str, str]]] = []
+
+    def predict(pairs: list[tuple[str, str]]) -> list[float]:
+        calls.append(pairs)
+        scores = {"alpha": 0.9, "bravo": 0.2, "charlie": 0.7}
+        return [scores[text] for _, text in pairs]
+
+    ranker = CrossEncoderReranker(
+        cross_encoder_scorer(
+            "fixture", max_length=512, predict=predict, count_tokens=lambda q, t: 5
+        )
+    )
+    result = ranker.rerank("q", INPUTS, top_k=2)
+
+    assert calls == [[("q", "alpha"), ("q", "bravo"), ("q", "charlie")]]
+    assert [(row.chunk.chunk_id, row.score) for row in result] == [
+        ("c1", 0.9),
+        ("c3", 0.7),
+    ]
