@@ -9,16 +9,22 @@ the web source panel needs no extra fetch.
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import AsyncIterator
 from typing import Annotated, Literal
 
+import structlog
 from fastapi import APIRouter, Depends
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from api.deps import get_answer_service
+from api.errors import AppError, ErrorBody
 from api.services.ask import AnswerService, AskOutcome
 from common.retrieval_types import SearchFilters
 
 router = APIRouter()
+logger = structlog.get_logger()
 
 
 class AskFilters(BaseModel):
@@ -121,16 +127,59 @@ def _to_response(outcome: AskOutcome) -> AskResponse:
     )
 
 
-@router.post("/ask", response_model=AskResponse)
-async def ask(
-    req: AskRequest,
-    service: Annotated[AnswerService, Depends(get_answer_service)],
-) -> AskResponse:
-    filters = SearchFilters(
+def _filters(req: AskRequest) -> SearchFilters:
+    return SearchFilters(
         ticker=req.filters.ticker if req.filters else None,
         form_type=req.filters.form_type if req.filters else None,
         fiscal_year=req.filters.fiscal_year if req.filters else None,
         section_key=req.filters.section_key if req.filters else None,
     )
-    outcome = await service.ask(req.question, filters)
+
+
+@router.post("/ask", response_model=AskResponse)
+async def ask(
+    req: AskRequest,
+    service: Annotated[AnswerService, Depends(get_answer_service)],
+) -> AskResponse:
+    outcome = await service.ask(req.question, _filters(req))
     return _to_response(outcome)
+
+
+async def _ask_events(req: AskRequest, service: AnswerService) -> AsyncIterator[str]:
+    task = asyncio.create_task(service.ask(req.question, _filters(req)))
+    try:
+        yield ": heartbeat\n\n"
+        while not task.done():
+            finished, _ = await asyncio.wait({task}, timeout=10)
+            if not finished:
+                yield ": heartbeat\n\n"
+        response = _to_response(task.result())
+    except AppError as exc:
+        error = ErrorBody(code=exc.code, message=exc.message)
+        yield f"event: error\ndata: {error.model_dump_json()}\n\n"
+    except Exception:
+        logger.exception("ask_stream_failed")
+        error = ErrorBody(code="internal_error", message="Internal Server Error")
+        yield f"event: error\ndata: {error.model_dump_json()}\n\n"
+    else:
+        yield f"event: result\ndata: {response.model_dump_json()}\n\n"
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+
+@router.post(
+    "/ask/stream",
+    response_class=StreamingResponse,
+    responses={200: {"content": {"text/event-stream": {"schema": {"type": "string"}}}}},
+)
+async def ask_stream(
+    req: AskRequest,
+    service: Annotated[AnswerService, Depends(get_answer_service)],
+) -> StreamingResponse:
+    """Send heartbeats while working, then one verified result or one error."""
+    return StreamingResponse(
+        _ask_events(req, service),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )

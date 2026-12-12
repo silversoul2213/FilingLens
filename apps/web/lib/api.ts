@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { readEvents } from "@/lib/sse";
+
 /**
  * Contract the web app REQUIRES of the API's `GET /health` (built in Phase 0
  * task 4). zod strips unknown keys, so a future `{status, db, ...}` payload stays
@@ -23,4 +25,102 @@ export async function fetchHealth(): Promise<Health> {
     throw new Error(`health request failed: ${res.status}`);
   }
   return HealthSchema.parse(await res.json());
+}
+
+const CitationSchema = z.object({
+  chunk_id: z.string(),
+  accession: z.string().regex(/^[0-9]{10}-[0-9]{2}-[0-9]{6}$/),
+  section_key: z.string(),
+  chunk_index: z.number().int().nonnegative(),
+  char_start: z.number().int().nonnegative(),
+  char_end: z.number().int().nonnegative(),
+  quote: z.string(),
+  ticker: z.string(),
+  form_type: z.string(),
+  fiscal_year: z.number().int(),
+});
+export type Citation = z.infer<typeof CitationSchema>;
+
+const AskMetaSchema = z.object({
+  model: z.string().nullable(),
+  latency_ms: z.number().int().nonnegative(),
+  input_tokens: z.number().int().nonnegative().nullable(),
+  output_tokens: z.number().int().nonnegative().nullable(),
+});
+
+const AskOutcomeSchema = z
+  .discriminatedUnion("status", [
+    z.object({
+      status: z.literal("answered"),
+      answer: z.string().min(1),
+      claims: z
+        .array(
+          z.object({
+            text: z.string().min(1),
+            citation_indexes: z.array(z.number().int().nonnegative()).min(1),
+          }),
+        )
+        .min(1),
+      citations: z.array(CitationSchema).min(1),
+      abstain_reason: z.null(),
+      meta: AskMetaSchema,
+    }),
+    z.object({
+      status: z.literal("abstained"),
+      answer: z.null(),
+      claims: z.tuple([]),
+      citations: z.tuple([]),
+      abstain_reason: z.enum([
+        "no_chunks",
+        "insufficient_evidence",
+        "no_supported_claims",
+        "verification_failed",
+      ]),
+      meta: AskMetaSchema,
+    }),
+  ])
+  .refine(
+    (outcome) =>
+      outcome.status === "abstained" ||
+      outcome.claims.every((claim) =>
+        claim.citation_indexes.every((index) => index < outcome.citations.length),
+      ),
+    "A claim references a missing source",
+  );
+export type AskOutcome = z.infer<typeof AskOutcomeSchema>;
+
+export async function fetchAnswer(
+  question: string,
+  filters: { ticker?: string; fiscal_year?: number },
+  signal: AbortSignal,
+): Promise<AskOutcome> {
+  const response = await fetch(`${apiBaseUrl()}/ask/stream`, {
+    method: "POST",
+    headers: { accept: "text/event-stream", "content-type": "application/json" },
+    body: JSON.stringify({ question, ...(Object.keys(filters).length ? { filters } : {}) }),
+    signal,
+  });
+
+  if (response.status === 503) throw new Error("The answer service is unavailable.");
+  if (
+    !response.ok ||
+    !response.body ||
+    !response.headers.get("content-type")?.startsWith("text/event-stream")
+  ) {
+    throw new Error("Could not complete the request.");
+  }
+
+  for await (const event of readEvents(response.body, signal)) {
+    const payload: unknown = JSON.parse(event.data);
+    if (event.event === "result") return AskOutcomeSchema.parse(payload);
+    if (event.event === "error") {
+      const error = z.object({ code: z.string() }).parse(payload);
+      if (error.code === "answer_model_unavailable" || error.code === "upstream_model_error") {
+        throw new Error("The answer service is unavailable.");
+      }
+      throw new Error("Could not complete the request.");
+    }
+  }
+
+  throw new Error("Could not complete the request.");
 }
