@@ -13,3 +13,15 @@ these; live EDGAR is only ever hit by the manual `make backfill`.
 
 When adding a fixture, record the exact source URL + date here, and keep values
 verbatim from SEC (do not hand-edit numbers).
+
+## Quarterly filings
+
+Both fixtures contain the complete SEC primary document, compressed losslessly.
+Apple FY2026 Q2 has two Item 1 sections and separate three- and six-month revenue
+contexts ending March 28, 2026. Microsoft FY2026 Q3 repeats part and item labels
+on individual pages and splits words in the body headings across inline elements.
+
+| Fixture                   | Recorded   | Primary document                                                                                           |
+| ------------------------- | ---------- | ---------------------------------------------------------------------------------------------------------- |
+| `aapl_10q_2026_q2.htm.gz` | 2026-12-12 | [Apple FY2026 Q2](https://www.sec.gov/Archives/edgar/data/320193/000032019326000013/aapl-20260328.htm)     |
+| `msft_10q_2026_q3.htm.gz` | 2026-12-12 | [Microsoft FY2026 Q3](https://www.sec.gov/Archives/edgar/data/789019/000119312526191507/msft-20260331.htm) |

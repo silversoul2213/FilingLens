@@ -39,7 +39,7 @@ This status table is the honest core of the README. It maps directly to the sing
 | Phase  | Name                                            | Status         | Notes                                                                                                                                 |
 | ------ | ----------------------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | **0**  | Foundations & walking skeleton                  | ✅ **Built**   | Gate passed 2026-07-08 (`phase-0-complete`). CI green on PR #1; qa-gatekeeper + code-reviewer PASS. One request flows web → API → DB. |
-| **1**  | EDGAR ingestion & parsing                       | 🟡 In progress | Five-company annual backfill, normalized filing sections, and XBRL facts. The formal gate requires the broader corpus.                |
+| **1**  | EDGAR ingestion & parsing                       | 🟡 In progress | Five-company annual and quarterly backfills, filing sections, and XBRL facts. The formal gate requires the broader corpus.            |
 | **2**  | Chunking, indexing, hybrid retrieval + reranker | 🟡 In progress | pgvector, FTS, BGE embeddings, RRF fusion, and cross-encoder reranking run against the local index.                                   |
 | **3**  | Golden QA dataset, eval harness, tracing        | 🟡 In progress | Draft questions, validation, recording, and replay scores. Gold answers and tracing are pending.                                      |
 | **4**  | Fast path with the cited ask API                | 🟡 In progress | JSON and SSE endpoints run a versioned answer prompt and return filing citations or abstention.                                       |
@@ -358,6 +358,13 @@ for one company. The lower bound applies to the filing's fiscal year. Comparativ
 facts reported in a selected filing retain their original periods. Existing chunks
 are reused on repeat runs. The local EDGAR cache determines the available snapshot.
 
+For quarterly filings, run `make backfill ARGS="--form 10-Q --since-fy 2026"`.
+This indexes Part I and Part II separately. Each filing contributes current
+quarter-end balances and durations whose dates match the reported quarter or
+year-to-date window. For Q2 and Q3, the ledger uses separate period labels
+such as `Q2` and `Q2_YTD`. The answer verifier currently supports annual
+numeric lookups.
+
 ## Evaluation
 
 Run `make eval-corpus` against the seeded PostgreSQL database and cached retrieval
@@ -387,7 +394,7 @@ and denominators. The [scoreboard](docs/METRICS.md) records measured results.
   annual filing's XBRL fact and shows the raw value and tag alongside the answer.
 - Qualitative answers use complete number-free sentences found in the cited excerpt.
   The demo abstains when any proposed claim fails verification.
-- Quarterly facts, calculated comparisons, and paraphrase verification remain planned.
+- Quarterly numeric answers, calculated comparisons, and paraphrase verification remain planned.
   The [implementation plan](IMPLEMENTATION_PLAN.md) covers formal phases, the router,
   analytical agents, tracing, ablation studies, and deployment.
 
