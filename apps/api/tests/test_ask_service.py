@@ -347,3 +347,28 @@ async def test_question_text_is_never_logged_at_info() -> None:
     assert logs, "the service must log the outcome"
     assert all(question not in str(entry) for entry in logs)
     assert any(entry.get("output_tokens") == 13 for entry in logs)
+
+
+async def test_answer_service_uses_verified_result_before_responding() -> None:
+    from agents.answer_types import AnswerResult
+
+    class RejectingVerifier:
+        async def verify(self, result: AnswerResult) -> AnswerResult:
+            assert result.status == "answered"
+            return AnswerResult("abstained", None, (), (), "verification_failed")
+
+    service = AnswerService(
+        FakeRetriever([_rc()]),
+        ScriptedAnswerModel(
+            f"AAPL revenue in FY2023 was $383,285 million. [{AAPL_TAG}]"
+        ),
+        top_k=8,
+        max_context_chunks=8,
+        verifier=RejectingVerifier(),
+    )
+
+    outcome = await service.ask("What was Apple's revenue in FY2023?", SearchFilters())
+
+    assert outcome.result.status == "abstained"
+    assert outcome.result.abstain_reason == "verification_failed"
+    assert outcome.result.citations == ()
