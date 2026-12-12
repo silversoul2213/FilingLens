@@ -204,6 +204,11 @@ async def persist_chunks(session: AsyncSession, rows: list[dict[str, Any]]) -> i
     return await _bulk_insert_ignore(session, Chunk, rows, index_elements=["chunk_id"])
 
 
+async def chunk_ids_for_filing(session: AsyncSession, filing_id: int) -> set[str]:
+    stmt = select(Chunk.chunk_id).where(Chunk.filing_id == filing_id)
+    return set(await session.scalars(stmt))
+
+
 async def sections_for_filing(session: AsyncSession, filing_id: int) -> list[Section]:
     """Return a filing's persisted sections, ordered by id (insertion order)."""
     stmt = select(Section).where(Section.filing_id == filing_id).order_by(Section.id)

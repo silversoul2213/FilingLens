@@ -36,6 +36,7 @@ from common.retrieval_types import Chunk, Embedder
 from ingestion.client import EdgarClient, FileCache
 from ingestion.parser import parse_sections
 from ingestion.persistence import (
+    chunk_ids_for_filing,
     delete_chunks_for_filing,
     delete_sections_for_filing,
     filing_ids_by_accession,
@@ -152,8 +153,11 @@ async def _load_chunks(
         filing_id = ids.get(filing.accession_number)
         if filing_id is None:
             continue
+        existing: set[str] = set()
         if rebuild:
             await delete_chunks_for_filing(session, filing_id)
+        else:
+            existing = await chunk_ids_for_filing(session, filing_id)
         pending: list[tuple[int, Chunk]] = []  # (section_id, chunk)
         for section in await sections_for_filing(session, filing_id):
             for chunk in chunk_section(
@@ -165,7 +169,8 @@ async def _load_chunks(
                 fiscal_year=filing.fiscal_year,
                 section_key=section.section_key,
             ):
-                pending.append((section.id, chunk))
+                if chunk.chunk_id not in existing:
+                    pending.append((section.id, chunk))
         if not pending:
             continue
         vectors = embedder.embed_documents([c.text for _, c in pending])

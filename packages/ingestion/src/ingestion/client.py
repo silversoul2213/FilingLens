@@ -50,29 +50,26 @@ class RateLimiter:
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
-        if rps <= 0:
-            raise ValueError("rps must be positive")
+        if not 1 <= rps <= 10:
+            raise ValueError("EDGAR requests per second must be between 1 and 10")
         self._rps = rps
         self._clock = clock
         self._sleep = sleep
-        self._recent: deque[float] = deque()  # start times within the last second
+        self._recent: deque[float] = deque()
+        self._lock = asyncio.Lock()  # start times within the last second
 
     async def acquire(self) -> None:
         """Block until fewer than ``rps`` requests sit in the trailing second."""
-        now = self._clock()
-        # Drop request times that have aged out of the trailing 1-second window.
-        while self._recent and self._recent[0] <= now - 1.0:
-            self._recent.popleft()
-        if len(self._recent) >= self._rps:
-            # Window full: remove the oldest and wait until it turns a second old,
-            # which frees exactly one slot. Popping here (rather than re-evicting
-            # after the sleep) avoids a float-boundary loop where `now` lands a
-            # hair short of the cutoff and the oldest is never dropped.
-            oldest = self._recent.popleft()
-            # max() guards the float edge where `oldest + 1.0 - now` rounds <= 0.
-            await self._sleep(max(0.0, oldest + 1.0 - now))
+        async with self._lock:
             now = self._clock()
-        self._recent.append(now)
+            while self._recent and self._recent[0] <= now - 1.0:
+                self._recent.popleft()
+            if len(self._recent) >= self._rps:
+                # Keep this slot occupied if the waiting caller is cancelled.
+                await self._sleep(max(0.0, self._recent[0] + 1.0 - now))
+                now = self._clock()
+                self._recent.popleft()
+            self._recent.append(now)
 
 
 class FileCache:
