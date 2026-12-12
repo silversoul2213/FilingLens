@@ -26,6 +26,11 @@ def _no_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return record
 
 
+def load_json_line(raw: str) -> object:
+    value: object = json.loads(raw, object_pairs_hook=_no_duplicate_keys)
+    return value
+
+
 def load_golden(path: Path) -> tuple[GoldenItem, ...]:
     """Load and validate a golden JSONL file, failing closed on any defect."""
     if not path.is_file():
@@ -36,7 +41,7 @@ def load_golden(path: Path) -> tuple[GoldenItem, ...]:
         if not raw.strip():
             continue
         try:
-            record = json.loads(raw, object_pairs_hook=_no_duplicate_keys)
+            record = load_json_line(raw)
         except ValueError as exc:  # JSONDecodeError is a ValueError subclass
             errors.append(f"line {lineno}: invalid JSON — {exc}")
             continue

@@ -10,14 +10,14 @@ exact n per slice, mode, git SHA, model ids, and prompt hashes. Quality scores
 are computed when the validated expectations are supplied to the report.
 """
 
-import json
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Literal, Protocol
 
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict
 
 from evals.golden import AnswerType, GoldenItem
+from evals.loader import load_json_line
 from evals.metrics.numeric import numeric_exact
 
 Mode = Literal["replay", "live"]
@@ -124,8 +124,8 @@ class ReplayAnswerer:
             raise ReplayError(f"replay file is empty: {path}")
         first_lineno, first_raw = lines[0]
         try:
-            meta = ReplayMeta.model_validate(json.loads(first_raw))
-        except (json.JSONDecodeError, ValidationError) as exc:
+            meta = ReplayMeta.model_validate(load_json_line(first_raw))
+        except ValueError as exc:
             raise ReplayError(
                 f"line {first_lineno}: first line must be the meta record "
                 f"({{'kind': 'meta', ...}}) — {exc}"
@@ -133,8 +133,8 @@ class ReplayAnswerer:
         outcomes: dict[str, AskOutcome] = {}
         for lineno, raw in lines[1:]:
             try:
-                record = ReplayRecord.model_validate(json.loads(raw))
-            except (json.JSONDecodeError, ValidationError) as exc:
+                record = ReplayRecord.model_validate(load_json_line(raw))
+            except ValueError as exc:
                 raise ReplayError(
                     f"line {lineno}: bad outcome record — {exc}"
                 ) from None
@@ -210,8 +210,11 @@ def render_report(run: EvalRun, items: Sequence[GoldenItem] | None = None) -> st
 
 def _score_lines(run: EvalRun, items: Sequence[GoldenItem]) -> list[str]:
     gold = {item.id: item for item in items}
-    if gold.keys() != {result.item_id for result in run.results}:
-        raise ReplayError("run and golden item IDs differ")
+    results = {result.item_id: result.answer_type for result in run.results}
+    if len(gold) != len(items) or len(results) != len(run.results):
+        raise ReplayError("run or reference dataset contains duplicate item IDs")
+    if results != {item.id: item.answer_type for item in items}:
+        raise ReplayError("run and reference item IDs or answer types differ")
 
     numeric_hits = numeric_total = 0
     citation_hits = citation_total = 0

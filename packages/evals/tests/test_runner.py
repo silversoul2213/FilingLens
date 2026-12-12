@@ -359,3 +359,29 @@ async def test_numeric_score_respects_scale_unit_precision_and_ambiguity(
     report = render_report(run, (item,))
 
     assert f"numeric exactness={int(expected)}/1" in report
+
+
+def test_replay_rejects_duplicate_json_keys(tmp_path: Path) -> None:
+    path = tmp_path / "replay.jsonl"
+    path.write_text(
+        '{"kind":"meta","model_ids":[],"model_ids":["wrong"],"prompt_hashes":[]}\n'
+    )
+
+    with pytest.raises(ReplayError, match="duplicate key"):
+        ReplayAnswerer.from_jsonl(path)
+
+
+async def test_report_rejects_duplicate_results() -> None:
+    items = make_items()
+    run = await run_golden(
+        items,
+        FakeAnswerer(make_outcomes()),
+        mode="replay",
+        git_sha="fixture",
+        model_ids=(),
+        prompt_hashes=(),
+    )
+    duplicate = run.model_copy(update={"results": (*run.results, run.results[0])})
+
+    with pytest.raises(ReplayError, match="duplicate"):
+        render_report(duplicate, items)

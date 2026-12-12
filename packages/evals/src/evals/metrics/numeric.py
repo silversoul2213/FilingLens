@@ -28,8 +28,9 @@ def numeric_exact(item: GoldenItem, answer: str) -> bool:
     opening = answer[: match.start()].rstrip().endswith("(")
     closing = answer[match.end() :].lstrip().startswith(")")
     unit = "USD/share" if per_share else "USD"
+    expected_unit = "USD/share" if item.unit == "USD/shares" else item.unit
     if (
-        item.unit != unit
+        expected_unit != unit
         or (per_share and scale)
         or opening != closing
         or (opening and negative)
