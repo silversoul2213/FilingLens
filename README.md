@@ -336,7 +336,7 @@ docs/PROJECT_FACTS.md      pinned universe (tickers ↔ CIKs ↔ XBRL revenue ta
 
 ## Running it locally
 
-Install Python 3.12, Node 20 or newer, `uv`, `pnpm`, and Docker. Start Docker before running
+Install Python 3.12, Node 20.19 or Node 22.12 and later, `uv`, `pnpm`, and Docker. Start Docker before running
 the app. On macOS with Colima, see [the environment notes](docs/ENVIRONMENT.md).
 
 1. Run `make setup` and copy `.env.example` to `.env` if you are starting from a fresh clone.
@@ -350,6 +350,11 @@ the app. On macOS with Colima, see [the environment notes](docs/ENVIRONMENT.md).
 emits the final answer or abstention after verification.
 
 ## Evaluation
+
+Run `make eval-corpus` against the seeded PostgreSQL database and cached retrieval
+models. It checks eight public SEC fixture cases across all five issuers, reports exact
+figure retrieval at rank eight, and checks whether the verifier accepts the known-correct
+claims. The fixture run uses no model API calls.
 
 The [25-question draft](packages/evals/drafts/golden_draft.jsonl) is ready for the maintainer to
 fill from source XBRL using the [authoring guide](packages/evals/drafts/README.md).

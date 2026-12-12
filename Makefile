@@ -1,9 +1,6 @@
 # FilingLens — task runner. Every target promised in CLAUDE.md is present.
-# Phase 0 task 1 implements the Python side; web / docker / CI / eval targets
-# are honest, clearly-labelled stubs replaced in later Phase 0 tasks.
-
 .PHONY: setup dev test-fast test test-api test-web e2e e2e-live lint typecheck \
-        eval eval-full gate api-types record-cassettes migrate backfill
+        eval eval-corpus eval-full gate api-types record-cassettes migrate backfill
 
 GOLDEN ?= packages/evals/golden/golden_v1.jsonl
 REPLAY ?= data/evals/replay.jsonl
@@ -35,18 +32,8 @@ test-fast:
 test:
 	uv run pytest --cov -m "not live"
 
-# Honest stub until apps/api has tests, then real pytest. The find patterns mirror
-# pytest's DEFAULT python_files (test_*.py / *_test.py); if pyproject ever overrides
-# python_files, update these to match. Once tests exist we tolerate ONLY exit 5
-# ("nothing collected" — e.g. every api test is integration-marked and deselected);
-# failures (1) and collection/usage errors (2) are never masked.
 test-api:
-	@if find apps/api \( -name 'test_*.py' -o -name '*_test.py' \) 2>/dev/null | grep -q .; then \
-		uv run pytest apps/api -m "not integration"; ec=$$?; \
-		[ $$ec -eq 0 ] || [ $$ec -eq 5 ] || exit $$ec; \
-	else \
-		echo "⏳ no apps/api tests yet — API tests land in Phase 0 task 4"; \
-	fi
+	uv run pytest apps/api -m "not integration and not live"
 
 test-web:
 	pnpm --filter web test
@@ -96,28 +83,33 @@ typecheck:
 	[ -z "$$dirs" ] || uv run mypy $$dirs
 
 eval:
-	@if [ -f "$(GOLDEN)" ] && [ -f "$(REPLAY)" ]; then \
-		uv run --locked python -m evals run --golden "$(GOLDEN)" --replay "$(REPLAY)"; \
-	else \
-		echo "Replay pending. Supply the authored GOLDEN and recorded REPLAY files to score answers."; \
-	fi
+	uv run --locked python -m evals run --golden "$(GOLDEN)" --replay "$(REPLAY)"
 
-eval-full:
-	mkdir -p "$$(dirname "$(REPLAY)")"
-	uv run --locked python -m evals record --golden "$(GOLDEN)" --out "$(REPLAY)"
+eval-corpus:
+	HF_HUB_OFFLINE=1 uv run --locked --group models python scripts/eval_sec_fixtures.py
+
+eval-full: record-cassettes
 	$(MAKE) eval GOLDEN="$(GOLDEN)" REPLAY="$(REPLAY)"
 
 gate:
 	$(MAKE) lint
 	$(MAKE) typecheck
 	$(MAKE) test
-	$(MAKE) eval
+	@if [ -f "$(GOLDEN)" ] || [ -f "$(REPLAY)" ]; then \
+		$(MAKE) eval; \
+	else \
+		echo "Formal replay eval pending. Use make eval-corpus to check the seeded SEC index."; \
+	fi
 
 api-types:
-	@echo "⏳ 'make api-types' (openapi-typescript) lands in Phase 0 task 5"
+	@schema=$$(mktemp) && trap 'rm -f "$$schema"' EXIT && \
+	uv run --locked python -c 'import json; from api.main import create_app; print(json.dumps(create_app().openapi()))' > "$$schema" && \
+	pnpm --filter web exec openapi-typescript "$$schema" -o lib/openapi.d.ts && \
+	pnpm --filter web exec prettier --write lib/openapi.d.ts
 
 record-cassettes:
-	@echo "stub: cassette recording lands with the first LLM/EDGAR calls (Phase 1+)"
+	mkdir -p "$$(dirname "$(REPLAY)")"
+	uv run --locked python -m evals record --golden "$(GOLDEN)" --out "$(REPLAY)"
 
 # Apply DB migrations. Track A owns the schema; Alembic config lives in apps/api
 # (env.py imports ingestion.models.Base). Needs Postgres up (`make dev`).

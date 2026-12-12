@@ -46,6 +46,10 @@ Append rows as metrics are measured. Never overwrite history — add a new row.
 | 2026-12-12 | 1–2 | Local corpus snapshot | Five-company sprint | 28 filings, 56,205 facts, 4,678 chunks | 5 companies | live | Read from the existing PostgreSQL corpus after bringing Colima back up. |
 | 2026-12-12 | 8 | Verifier rejection of injected claim errors | Reject every injected case | 6/6 rejected | 6 altered claims | offline | Seven-case HTTP fixture. Rejected a changed digit, a segment figure, the wrong scale, company, year, and metric. The unmodified claim passed (1/1). |
 | 2026-12-12 | 8 | Verifier round trip against the indexed corpus | One cited annual amount with exact XBRL evidence | Passed | 1 question | live retrieval, scripted synthesis | A real pgvector/FTS search and the production fact reader verified the NVIDIA FY2026 claim. The answer model was a fixture. |
+| 2026-12-12 | 1 | XBRL ledger agreement with recorded SEC data | Match value, unit, tag, and period end | 8/8 | 8 annual facts, 5 issuers | live DB, SEC fixtures | Improved from 7/8 after recognizing the SEC unit `USD/shares` for diluted EPS. |
+| 2026-12-12 | 2 | Exact figure and accession hit@8 | Both present in a retrieved chunk | 8/8 | 8 annual questions, 5 issuers | live retrieval, SEC fixtures | Counts presence of the reference figure and correct filing accession in at least one of the first eight chunks. |
+| 2026-12-12 | 8 | Verifier acceptance of known-correct annual claims | Accept a matching retrieved citation | 8/8 | 8 annual questions, 5 issuers | live corpus, constructed claims | Checks whether a claim based on the reference fact passes with a retrieved citation. |
+| 2026-12-12 | 8 | Rejection of out-of-scope or incomplete model replies | Reject every invalid reply | 7/7 | 7 invalid replies | scripted HTTP fixtures | A valid cited figure was substituted for the wrong question in five cases. Two further replies added unsupported text. The valid control passed. |
 
 ## Gate reports
 
