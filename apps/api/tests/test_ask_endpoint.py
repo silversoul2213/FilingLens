@@ -263,3 +263,35 @@ async def test_keyless_ask_fails_closed_with_503_envelope(
     body = resp.json()
     assert body["error"]["code"] == "answer_model_unavailable"
     assert body["error"]["request_id"]
+
+
+async def test_ask_stream_sends_a_heartbeat_then_the_same_result(
+    client: httpx.AsyncClient, stub_service: StubAnswerService
+) -> None:
+    import json
+
+    response = await client.post("/ask/stream", json={"question": _QUESTION})
+    expected = await client.post("/ask", json={"question": _QUESTION})
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/event-stream")
+    heartbeat, result = response.text.strip().split("\n\n")
+    assert heartbeat.startswith(":")
+    event, data = result.splitlines()
+    assert event == "event: result"
+    assert json.loads(data.removeprefix("data: ")) == expected.json()
+
+
+async def test_ask_stream_reports_model_failure_without_sending_a_result(
+    app: FastAPI, client: httpx.AsyncClient
+) -> None:
+    _override(
+        app, StubAnswerService(error=ModelUnavailableError("model not configured"))
+    )
+
+    response = await client.post("/ask/stream", json={"question": _QUESTION})
+
+    assert response.status_code == 200
+    assert "event: error" in response.text
+    assert '"code":"answer_model_unavailable"' in response.text
+    assert "event: result" not in response.text
