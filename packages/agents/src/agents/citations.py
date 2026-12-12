@@ -36,7 +36,9 @@ def _is_sentinel(raw: str) -> bool:
     return raw.strip().rstrip(".").strip() == _SENTINEL
 
 
-def _segments(raw: str) -> list[tuple[str, list[str]]]:
+def _segments(
+    raw: str, *, require_complete: bool
+) -> list[tuple[str, list[str]]] | None:
     """Split raw model text into (claim_text, tag_group) segments.
 
     Consecutive tags (whitespace-only gaps) attach to the same preceding text
@@ -54,13 +56,20 @@ def _segments(raw: str) -> list[tuple[str, list[str]]]:
             segments.append((pending_text.strip(), [tag]))
         elif segments and not pending_text.strip():
             segments[-1][1].append(tag)
-        # else: orphan leading tag with no text — discard
+        elif require_complete:
+            return None
         pending_text = ""
-    # Trailing text after the last tag has no citation — dropped by design.
+    if require_complete and raw[pos:].strip():
+        return None
     return segments
 
 
-def resolve_answer(raw: str, by_tag: Mapping[str, RetrievedChunk]) -> AnswerResult:
+def resolve_answer(
+    raw: str,
+    by_tag: Mapping[str, RetrievedChunk],
+    *,
+    require_complete: bool = False,
+) -> AnswerResult:
     """Validate a model reply against the context and build the final answer."""
     if _is_sentinel(raw):
         return _abstained("insufficient_evidence")
@@ -69,10 +78,15 @@ def resolve_answer(raw: str, by_tag: Mapping[str, RetrievedChunk]) -> AnswerResu
     citation_index: dict[str, int] = {}
     claims: list[Claim] = []
 
-    for text, tags in _segments(raw):
+    segments = _segments(raw, require_complete=require_complete)
+    if segments is None:
+        return _abstained("verification_failed")
+    for text, tags in segments:
         valid: list[int] = []
         seen: set[str] = set()
         for tag in tags:
+            if require_complete and tag not in by_tag:
+                return _abstained("verification_failed")
             if tag in seen or tag not in by_tag:
                 continue
             seen.add(tag)

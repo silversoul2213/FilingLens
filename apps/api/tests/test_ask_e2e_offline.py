@@ -270,3 +270,56 @@ async def test_http_answer_is_checked_against_cited_filing_and_xbrl(
         assert body["answer"] is None
         assert body["citations"] == []
         assert body["abstain_reason"] == "verification_failed"
+
+
+@pytest.mark.parametrize(
+    ("question", "tail", "expected_status"),
+    [
+        ("NVIDIA FY 2026 consolidated revenue?", "", "answered"),
+        ("What net income did Nvidia report in FY2026?", "", "abstained"),
+        ("What was Broadcom's annual revenue for FY2026?", "", "abstained"),
+        ("What was NVIDIA's quarterly revenue in fiscal 2026?", "", "abstained"),
+        ("What was NVIDIA's Gaming revenue in fiscal 2026?", "", "abstained"),
+        ("What was NVIDIA's total revenue in fiscal 2025?", "", "abstained"),
+        (
+            "NVIDIA FY 2026 consolidated revenue?",
+            " It was forecast to double next year.",
+            "abstained",
+        ),
+        (
+            "NVIDIA FY 2026 consolidated revenue?",
+            " Cash flow also doubled. [0000000000-00-000000:item_7:0]",
+            "abstained",
+        ),
+    ],
+)
+async def test_ask_rejects_claims_outside_the_requested_scope(
+    app: FastAPI,
+    client: httpx.AsyncClient,
+    question: str,
+    tail: str,
+    expected_status: str,
+) -> None:
+    chunks = _load_chunks()
+    target = next(
+        chunk
+        for chunk in chunks
+        if chunk.filing_accession == NVDA_ACCESSION and "215,938" in chunk.text
+    )
+    searcher = InMemoryHybridSearcher(chunks, FakeEmbedder(dimension=64))
+    pipeline = build_sync_pipeline(
+        lambda: nullcontext(cast("Session", object())),
+        make_searcher=lambda session: searcher,
+        get_reranker=lambda: CrossEncoderReranker(_token_overlap_scorer),
+        candidate_k=50,
+    )
+    model = ScriptedAnswerModel(
+        f"NVDA revenue in FY2026 was $215,938 million. [{target.chunk_id}]{tail}"
+    )
+    app.dependency_overrides[get_retriever] = lambda: ThreadpoolRetriever(pipeline)
+    app.dependency_overrides[get_answer_model] = lambda: model
+    app.dependency_overrides[get_fact_reader] = FixtureFactReader
+    result = await client.post("/ask", json={"question": question})
+
+    assert result.status_code == 200
+    assert result.json()["status"] == expected_status

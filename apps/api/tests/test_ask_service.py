@@ -351,9 +351,12 @@ async def test_question_text_is_never_logged_at_info() -> None:
 
 async def test_answer_service_uses_verified_result_before_responding() -> None:
     from agents.answer_types import AnswerResult
+    from agents.question import QuestionScope
 
     class RejectingVerifier:
-        async def verify(self, result: AnswerResult) -> AnswerResult:
+        async def verify(
+            self, result: AnswerResult, scope: QuestionScope
+        ) -> AnswerResult:
             assert result.status == "answered"
             return AnswerResult("abstained", None, (), (), "verification_failed")
 

@@ -8,6 +8,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Protocol
 
 from agents.answer_types import AnswerResult, Citation, Claim, FactEvidence
+from agents.question import AnnualLookup, QuestionScope
 from common.money import to_decimal
 
 # These are consolidated annual concepts. A segment, quarterly value, ratio,
@@ -92,12 +93,16 @@ class ClaimVerifier:
         self._facts = facts
 
     async def _check(
-        self, claim: Claim, citations: tuple[Citation, ...]
+        self, claim: Claim, citations: tuple[Citation, ...], scope: QuestionScope
     ) -> tuple[tuple[int, ...], FactEvidence | None]:
         text = " ".join(claim.text.split())
         match = _ANNUAL_AMOUNT.fullmatch(text)
         if not match:
-            if _NON_PROSE.search(text) or not text.endswith((".", "!", "?")):
+            if (
+                scope.requests_amount
+                or _NON_PROSE.search(text)
+                or not text.endswith((".", "!", "?"))
+            ):
                 return (), None
             supported = tuple(
                 index
@@ -108,6 +113,8 @@ class ClaimVerifier:
 
         ticker, metric, year, amount, scale = match.groups()
         fiscal_year = int(year)
+        if scope.lookup != AnnualLookup(ticker, fiscal_year, metric):
+            return (), None
         unit = "USD/share" if metric == "diluted earnings per share" else "USD"
         if (unit == "USD/share") != (scale == "per share"):
             return (), None
@@ -140,15 +147,17 @@ class ClaimVerifier:
 
         return (), None
 
-    async def verify(self, result: AnswerResult) -> AnswerResult:
+    async def verify(self, result: AnswerResult, scope: QuestionScope) -> AnswerResult:
         if result.status == "abstained":
             return result
+        if scope.lookup is not None and len(result.claims) != 1:
+            return AnswerResult("abstained", None, (), (), "verification_failed")
 
         claims: list[Claim] = []
         citations: list[Citation] = []
         reindexed: dict[int, int] = {}
         for claim in result.claims:
-            supported, fact = await self._check(claim, result.citations)
+            supported, fact = await self._check(claim, result.citations, scope)
             if not supported:
                 return AnswerResult("abstained", None, (), (), "verification_failed")
             indexes: list[int] = []

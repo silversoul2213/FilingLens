@@ -169,3 +169,27 @@ async def test_live_http_verifies_nvidia_revenue_from_the_xbrl_ledger(
         "tag": "Revenues",
         "period_end": "2026-01-25",
     }
+
+
+async def test_live_fact_reader_normalizes_sec_eps_unit(require_db: None) -> None:
+    from datetime import date
+    from decimal import Decimal
+
+    from api.db import build_engine, make_sessionmaker
+    from api.repos.facts import SqlFactReader
+
+    engine = build_engine(Settings().database_url)
+    try:
+        fact = await SqlFactReader(make_sessionmaker(engine)).annual_fact(
+            AAPL_ACCESSION, "AAPL", 2023, "diluted earnings per share"
+        )
+    finally:
+        await engine.dispose()
+
+    # Provenance: companyfacts_aapl.json, EarningsPerShareDiluted, USD/shares.
+    assert fact is not None
+    assert (fact.value, fact.unit, fact.period_end) == (
+        Decimal("6.13"),
+        "USD/share",
+        date(2023, 9, 30),
+    )

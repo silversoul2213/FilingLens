@@ -16,10 +16,11 @@ from typing import Protocol, runtime_checkable
 
 import structlog
 
-from agents.answer_types import AnswerResult
+from agents.answer_types import AbstainReason, AnswerResult
 from agents.citations import resolve_answer
 from agents.context import build_context, render_user_message
 from agents.prompting import load_prompt, prompt_hash
+from agents.question import QuestionScope, scope_question
 from agents.synthesizer import (
     AnswerModel,
     AnswerModelConfigError,
@@ -41,7 +42,9 @@ class Retriever(Protocol):
 
 
 class Verifier(Protocol):
-    async def verify(self, result: AnswerResult) -> AnswerResult: ...
+    async def verify(
+        self, result: AnswerResult, scope: QuestionScope
+    ) -> AnswerResult: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,31 +88,22 @@ class AnswerService:
 
     async def ask(self, question: str, filters: SearchFilters) -> AskOutcome:
         started = time.perf_counter()
+        scope = (
+            scope_question(question, filters) if self._verifier is not None else None
+        )
+        if scope is not None:
+            if scope.conflicts:
+                return _abstain_without_model(question, started, "no_chunks")
+            if scope.requests_amount and scope.lookup is None:
+                return _abstain_without_model(
+                    question, started, "insufficient_evidence"
+                )
+            filters = scope.filters
         chunks = await self._retriever.retrieve(question, filters, self._top_k)
 
         if not chunks:
             # Abstain before spending a model call — there is nothing to cite.
-            result = AnswerResult(
-                status="abstained",
-                answer=None,
-                claims=(),
-                citations=(),
-                abstain_reason="no_chunks",
-            )
-            meta = AskMeta(
-                model=None,
-                latency_ms=_elapsed_ms(started),
-                input_tokens=None,
-                output_tokens=None,
-            )
-            logger.info(
-                "ask_completed",
-                status=result.status,
-                abstain_reason=result.abstain_reason,
-                question_sha256=_question_fingerprint(question),
-                chunks=0,
-            )
-            return AskOutcome(result=result, meta=meta)
+            return _abstain_without_model(question, started, "no_chunks")
 
         context = build_context(chunks, max_chunks=self._max_context_chunks)
         system = load_prompt("answer_v2" if self._verifier is not None else "answer_v1")
@@ -127,9 +121,11 @@ class AnswerService:
                 "Answer model is temporarily unavailable; retry shortly"
             ) from exc
 
-        result = resolve_answer(reply.text, context.by_tag)
-        if self._verifier is not None:
-            result = await self._verifier.verify(result)
+        result = resolve_answer(
+            reply.text, context.by_tag, require_complete=scope is not None
+        )
+        if self._verifier is not None and scope is not None:
+            result = await self._verifier.verify(result, scope)
         meta = AskMeta(
             model=reply.model,
             latency_ms=_elapsed_ms(started),
@@ -154,3 +150,19 @@ class AnswerService:
 
 def _elapsed_ms(started: float) -> int:
     return int((time.perf_counter() - started) * 1000)
+
+
+def _abstain_without_model(
+    question: str, started: float, reason: AbstainReason
+) -> AskOutcome:
+    logger.info(
+        "ask_completed",
+        status="abstained",
+        abstain_reason=reason,
+        question_sha256=_question_fingerprint(question),
+        chunks=0,
+    )
+    return AskOutcome(
+        AnswerResult("abstained", None, (), (), reason),
+        AskMeta(None, _elapsed_ms(started), None, None),
+    )

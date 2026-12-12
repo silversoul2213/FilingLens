@@ -42,7 +42,8 @@ class SqlFactReader:
         if tag is None:
             return None
 
-        unit = "USD/share" if metric == "diluted earnings per share" else "USD"
+        per_share = metric == "diluted earnings per share"
+        source_unit = "USD/shares" if per_share else "USD"
         statement = (
             select(Fact)
             .join(Filing, Fact.accession_number == Filing.accession_number)
@@ -59,7 +60,7 @@ class SqlFactReader:
                 Fact.fiscal_period == "FY",
                 Fact.taxonomy == "us-gaap",
                 Fact.tag == tag,
-                Fact.unit == unit,
+                Fact.unit == source_unit,
             )
         )
         # The parser only loads full-year durations and year-end instants.
@@ -73,4 +74,5 @@ class SqlFactReader:
             row = (await session.scalars(statement)).one_or_none()
         if row is None:
             return None
-        return FactEvidence(row.taxonomy, row.tag, row.unit, row.value, row.end_date)
+        unit = "USD/share" if per_share else row.unit
+        return FactEvidence(row.taxonomy, row.tag, unit, row.value, row.end_date)
