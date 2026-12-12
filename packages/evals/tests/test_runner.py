@@ -305,3 +305,54 @@ class TestReplayAnswererFailsClosed:
 
         with pytest.raises(ReplayError, match="not recorded"):
             await answerer.ask("A question that was never recorded?")
+
+
+async def test_score_counts_unsupported_numeric_and_correct_abstention() -> None:
+    items = make_items()
+    outcomes = make_outcomes()
+    run = await run_golden(
+        items,
+        FakeAnswerer(outcomes),
+        mode="replay",
+        git_sha="fixture",
+        model_ids=(),
+        prompt_hashes=(),
+    )
+
+    report = render_report(run, items)
+
+    assert "numeric exactness=1/2" in report
+    assert "filing citation precision=2/2" in report
+    assert "correct abstention=1/1" in report
+
+
+@pytest.mark.parametrize(
+    ("text", "tolerance", "expected"),
+    [
+        ("Revenue was $123.456 billion.", "0", True),
+        ("Revenue was $123.456 million.", "0", False),
+        ("Revenue was $123.46 billion.", "0.0001", True),
+        ("Revenue was $123.46 billion.", "0", False),
+        ("Revenue was $123.456 billion per share.", "0", False),
+        ("Revenue was $123.456 billion, up from $110 billion.", "0", False),
+    ],
+)
+async def test_numeric_score_respects_scale_unit_precision_and_ambiguity(
+    text: str,
+    tolerance: str,
+    expected: bool,
+) -> None:
+    item = make_items()[0].model_copy(update={"tolerance": tolerance})
+    outcome = AskOutcome(abstained=False, answer_text=text, citations=())
+    run = await run_golden(
+        (item,),
+        FakeAnswerer({item.question: outcome}),
+        mode="replay",
+        git_sha="fixture",
+        model_ids=(),
+        prompt_hashes=(),
+    )
+
+    report = render_report(run, (item,))
+
+    assert f"numeric exactness={int(expected)}/1" in report
