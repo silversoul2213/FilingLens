@@ -216,6 +216,13 @@ async def persist_chunks(session: AsyncSession, rows: list[dict[str, Any]]) -> i
     return await _bulk_insert_ignore(session, Chunk, rows, index_elements=["chunk_id"])
 
 
+async def filings_with_sections(
+    session: AsyncSession, filing_ids: Sequence[int]
+) -> set[int]:
+    stmt = select(Section.filing_id).where(Section.filing_id.in_(filing_ids)).distinct()
+    return set(await session.scalars(stmt))
+
+
 async def chunk_ids_for_filing(session: AsyncSession, filing_id: int) -> set[str]:
     stmt = select(Chunk.chunk_id).where(Chunk.filing_id == filing_id)
     return set(await session.scalars(stmt))

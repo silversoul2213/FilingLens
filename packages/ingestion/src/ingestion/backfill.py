@@ -43,6 +43,7 @@ from ingestion.persistence import (
     delete_chunks_for_filing,
     delete_sections_for_filing,
     filing_ids_by_accession,
+    filings_with_sections,
     persist_amendments,
     persist_chunks,
     persist_facts,
@@ -56,7 +57,7 @@ from ingestion.submissions import (
     discover_filings,
     submission_archives,
 )
-from ingestion.universe import SPRINT_UNIVERSE, Company, company_for
+from ingestion.universe import PHASE_ONE_UNIVERSE, SPRINT_UNIVERSE, Company, company_for
 from ingestion.xbrl import (
     ParsedFact,
     parse_annual_facts,
@@ -95,6 +96,7 @@ async def fetch_and_parse_company(
     api_base_url: str,
     archives_base_url: str,
     since_fy: int | None = None,
+    through_fy: int | None = None,
     form_type: str = "10-K",
     amendments: dict[str, ParsedAmendment] | None = None,
 ) -> tuple[list[ParsedFiling], list[ParsedFact]]:
@@ -124,6 +126,7 @@ async def fetch_and_parse_company(
             page,
             archives_base_url=archives_base_url,
             since_fy=since_fy,
+            through_fy=through_fy,
             quarters=quarters,
             amendments=amendments,
         ):
@@ -137,7 +140,7 @@ async def fetch_and_parse_company(
             company, concepts, contexts
         )
     facts = parse_annual_facts(company, concepts)
-    if since_fy is not None:
+    if since_fy is not None or through_fy is not None:
         facts = [fact for fact in facts if fact.accession_number in by_accession]
     return list(by_accession.values()), facts
 
@@ -159,10 +162,15 @@ async def _load_sections(
     filing's previous sections, never commit a bare deletion.
     """
     ids = await filing_ids_by_accession(session, [f.accession_number for f in filings])
+    # Replacing a layout requires an explicit rebuild. Mixing section keys from
+    # different parser versions can produce overlapping spans in one filing.
+    existing = (
+        set() if rebuild else await filings_with_sections(session, list(ids.values()))
+    )
     total = 0
     for filing in filings:
         filing_id = ids.get(filing.accession_number)
-        if filing_id is None:
+        if filing_id is None or filing_id in existing:
             continue
         try:
             async with session.begin_nested():
@@ -261,6 +269,7 @@ async def backfill(
     rebuild_chunks: bool = False,
     rebuild_sections: bool = False,
     since_fy: int | None = None,
+    through_fy: int | None = None,
     form_type: str = "10-K",
     refresh_feeds: Callable[[], AbstractContextManager[TextFetcher]] | None = None,
 ) -> dict[str, BackfillCounts]:
@@ -282,6 +291,7 @@ async def backfill(
                 api_base_url=api_base_url,
                 archives_base_url=archives_base_url,
                 since_fy=since_fy,
+                through_fy=through_fy,
                 form_type=form_type,
                 amendments=amendments,
             )
@@ -318,6 +328,11 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="ingestion.backfill")
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--all", action="store_true", help="ingest the whole universe")
+    group.add_argument(
+        "--universe",
+        choices=("sprint", "phase1"),
+        help="ingest the 5-issuer sprint or original 25-issuer universe",
+    )
     group.add_argument("--ticker", help="ingest a single ticker, e.g. AAPL")
     parser.add_argument(
         "--rebuild-chunks",
@@ -341,7 +356,15 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
         help="refresh SEC JSON feeds while reusing cached filing documents",
     )
     parser.add_argument("--form", choices=("10-K", "10-Q"), default="10-K")
+    parser.add_argument(
+        "--through-fy", type=int, help="last fiscal year to ingest, inclusive"
+    )
     args = parser.parse_args(argv)
+    if args.through_fy is not None and (
+        not date.min.year <= args.through_fy <= date.max.year
+        or (args.since_fy is not None and args.through_fy < args.since_fy)
+    ):
+        parser.error("--through-fy must be a valid year on or after --since-fy")
     if (
         args.since_fy is not None
         and not date.min.year <= args.since_fy <= date.max.year
@@ -351,7 +374,9 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
 
 
 def companies_for_args(args: argparse.Namespace) -> tuple[Company, ...]:
-    if args.all:
+    if args.universe == "phase1":
+        return PHASE_ONE_UNIVERSE
+    if args.all or args.universe == "sprint":
         return SPRINT_UNIVERSE
     return (company_for(args.ticker),)
 
@@ -385,6 +410,7 @@ async def _amain(argv: Sequence[str]) -> None:
                     rebuild_chunks=args.rebuild_chunks,
                     rebuild_sections=args.rebuild_sections,
                     since_fy=args.since_fy,
+                    through_fy=args.through_fy,
                     form_type=args.form,
                     refresh_feeds=client.refresh_feeds if args.refresh_feeds else None,
                 )

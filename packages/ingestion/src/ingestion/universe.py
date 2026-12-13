@@ -1,10 +1,4 @@
-"""The pinned 5-company sprint universe (docs/PROJECT_FACTS.md).
-
-Narrowed to a tag-consistent 5 for the 3-day thin slice. Track A ingestion and
-the Day-2 golden set both key off this ticker → CIK → revenue-tag mapping; a
-wrong CIK or tag silently yields empty facts for a company, so this is the one
-place the mapping is encoded in code (source of truth is PROJECT_FACTS).
-"""
+"""Pinned issuers for the original Phase 1 corpus and five-issuer sprint."""
 
 from __future__ import annotations
 
@@ -13,7 +7,7 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True, slots=True)
 class Company:
-    """One company in the sprint ingestion universe.
+    """One company in the ingestion universe.
 
     ``cik`` is 10-digit zero-padded (SEC canonical, matching PROJECT_FACTS and the
     frozen ``Chunk.cik`` note). ``revenue_tag`` is the ``us-gaap`` XBRL tag THIS
@@ -35,8 +29,8 @@ class Company:
 SPRINT_UNIVERSE: tuple[Company, ...] = (
     # AAPL & MSFT switched off us-gaap:Revenues years ago (AAPL after FY2018,
     # MSFT ~FY2010); their current revenue is tagged RevenueFromContract... like
-    # GOOGL/META. Only NVDA still files us-gaap:Revenues. (Corrected 2026-07-08
-    # against live CompanyConcept data; see docs/PROJECT_FACTS.md.)
+    # the original GOOGL/META fixtures. NVDA uses us-gaap:Revenues.
+    # Keep the sprint tags used by the fixture benchmark.
     Company(
         "AAPL",
         "0000320193",
@@ -60,8 +54,49 @@ SPRINT_UNIVERSE: tuple[Company, ...] = (
     ),
 )
 
+PHASE_ONE_UNIVERSE: tuple[Company, ...] = SPRINT_UNIVERSE + (
+    Company(
+        "AMZN", "0001018724", "RevenueFromContractWithCustomerExcludingAssessedTax"
+    ),
+    Company(
+        "AVGO", "0001730168", "RevenueFromContractWithCustomerExcludingAssessedTax"
+    ),
+    Company("ORCL", "0001341439", "Revenues"),
+    Company("CRM", "0001108524", "RevenueFromContractWithCustomerExcludingAssessedTax"),
+    Company("ADBE", "0000796343", "Revenues"),
+    Company("AMD", "0000002488", "RevenueFromContractWithCustomerExcludingAssessedTax"),
+    Company(
+        "INTC", "0000050863", "RevenueFromContractWithCustomerExcludingAssessedTax"
+    ),
+    Company(
+        "CSCO", "0000858877", "RevenueFromContractWithCustomerExcludingAssessedTax"
+    ),
+    Company("QCOM", "0000804328", "Revenues"),
+    Company("TXN", "0000097476", "RevenueFromContractWithCustomerExcludingAssessedTax"),
+    Company("IBM", "0000051143", "Revenues"),
+    Company("NOW", "0001373715", "RevenueFromContractWithCustomerExcludingAssessedTax"),
+    Company("INTU", "0000896878", "Revenues"),
+    Company("MU", "0000723125", "RevenueFromContractWithCustomerExcludingAssessedTax"),
+    Company(
+        "AMAT", "0000006951", "RevenueFromContractWithCustomerExcludingAssessedTax"
+    ),
+    Company("ADI", "0000006281", "RevenueFromContractWithCustomerExcludingAssessedTax"),
+    Company(
+        "LRCX", "0000707549", "RevenueFromContractWithCustomerExcludingAssessedTax"
+    ),
+    Company(
+        "KLAC", "0000319201", "RevenueFromContractWithCustomerExcludingAssessedTax"
+    ),
+    Company(
+        "PANW", "0001327567", "RevenueFromContractWithCustomerExcludingAssessedTax"
+    ),
+    Company(
+        "SNPS", "0000883241", "RevenueFromContractWithCustomerExcludingAssessedTax"
+    ),
+)
+
 _BY_TICKER: dict[str, Company] = {
-    company.ticker: company for company in SPRINT_UNIVERSE
+    company.ticker: company for company in PHASE_ONE_UNIVERSE
 }
 
 

@@ -41,12 +41,26 @@ _ORDINAL = {
 }  # fmt: skip
 # Longer/letter variants first so the alternation prefers "1A" over "1".
 _ITEM_TOKENS = sorted(_ORDINAL, key=len, reverse=True)
-# "Item 1A. Risk Factors" — case-insensitive "item", a period, then a Title-cased
-# heading. The trailing capital filters prose ("see item 1a ...") and reserved
-# items ("Item 6. [Reserved]").
+# Reserve line-start matching for structural headings. Inline HTML can introduce
+# indentation or split the item number, delimiter and title across text lines.
+_ITEM_DELIMITER = r"[.:\-–—]"
 _ITEM_HEADER = re.compile(
-    r"\b[Ii][Tt][Ee][Mm]\s+(" + "|".join(_ITEM_TOKENS) + r")\.\s+[A-Z]"
+    r"(?m)^[ \t]*[Ii][Tt][Ee][Mm]\s+("
+    + "|".join(_ITEM_TOKENS)
+    + rf")\s*{_ITEM_DELIMITER}\s+([A-Z][^\n]*)"
 )
+_REPORT_REFERENCE = re.compile(r"\s+of this (?:annual |quarterly )?report\b", re.I)
+
+
+def _item_headers(
+    text: str, start: int = 0, end: int | None = None
+) -> list[re.Match[str]]:
+    stop = len(text) if end is None else end
+    return [
+        match
+        for match in _ITEM_HEADER.finditer(text, start, stop)
+        if not _REPORT_REFERENCE.match(text, match.end(), stop)
+    ]
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,7 +94,7 @@ _QUARTER_CAPTIONS = "|".join(
 )
 _QUARTER_PART = re.compile(
     rf"(?im)^[ \t]*part[ \t]+(ii|i)\b[\s.\-–—:]*"
-    rf"(?:{_QUARTER_CAPTIONS})?(?=\s*item\s+\d+[a-z]?\.)"
+    rf"(?:{_QUARTER_CAPTIONS})?(?=[\s:\u200b]*item\s+\d+[a-z]?\s*{_ITEM_DELIMITER})"
 )
 
 
@@ -93,12 +107,15 @@ def _quarter_sections(text: str) -> list[ParsedSection]:
     sections: list[ParsedSection] = []
     for part, end in ((first, second.start()), (second, len(text))):
         numeral = part[1].lower()
-        items = [
-            m
-            for m in _ITEM_HEADER.finditer(text, part.end(), end)
-            if text[m.start() - 1] == "\n"
+        items = _item_headers(text, part.end(), end)
+        tokens = [
+            "4"
+            if numeral == "i"
+            and m[1] == "9A"
+            and m[2].casefold().strip() == "controls and procedures"
+            else m[1].upper()
+            for m in items
         ]
-        tokens = [m[1].upper() for m in items]
         allowed = (
             ["1", "2", "3", "4"]
             if numeral == "i"
@@ -114,7 +131,7 @@ def _quarter_sections(text: str) -> list[ParsedSection]:
             body = text[start:stop]
             sections.append(
                 ParsedSection(
-                    f"part_{numeral}_item_{item[1].lower()}",
+                    f"part_{numeral}_item_{tokens[i].lower()}",
                     " ".join(body[:120].split()),
                     start,
                     stop,
@@ -136,11 +153,7 @@ def parse_sections(html: str, *, form_type: str = "10-K") -> list[ParsedSection]
     # header also matches _ITEM_HEADER but is not a section start; this one signal
     # separates the ~22 true headers from the false matches that otherwise spawn
     # duplicate, non-monotonic section_keys (NVDA's 10-K had 50 matches, 22 real).
-    matches = [
-        (m.start(), m.group(1).upper())
-        for m in _ITEM_HEADER.finditer(text)
-        if m.start() == 0 or text[m.start() - 1] == "\n"
-    ]
+    matches = [(m.start(), m.group(1).upper()) for m in _item_headers(text)]
     starts = _body_item_starts(matches)
     if not starts:
         raise ValueError("no Item sections found in filing HTML — parser failed")

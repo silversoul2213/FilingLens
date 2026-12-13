@@ -117,10 +117,11 @@ migrate:
 	@docker info >/dev/null 2>&1 || { echo "❌ Docker unreachable — is Colima running? Try: colima start  (see docs/ENVIRONMENT.md)"; exit 1; }
 	uv run alembic -c apps/api/alembic.ini upgrade head
 
-# Ingest the pinned 5-company universe from live EDGAR into Postgres, then chunk +
+# Ingest the sprint or phase1 universe from EDGAR into Postgres, then chunk +
 # embed each section (real bge model, so the `models` group is required). Hits the
 # network through EdgarClient (rate-limited, real User-Agent) — set a real
 # EDGAR_USER_AGENT in .env first. Idempotent (ON CONFLICT DO NOTHING); pass
 # ARGS="--rebuild-chunks" to re-embed cleanly after a model change.
+UNIVERSE ?= sprint
 backfill:
-	uv run --group models python -m ingestion.backfill --all $(ARGS)
+	uv run --group models python -m ingestion.backfill --universe "$(UNIVERSE)" $(ARGS)

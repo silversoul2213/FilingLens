@@ -65,6 +65,7 @@ def discover_filings(
     *,
     archives_base_url: str,
     since_fy: int | None = None,
+    through_fy: int | None = None,
     quarters: QuarterContexts | None = None,
     amendments: dict[str, ParsedAmendment] | None = None,
 ) -> list[ParsedFiling]:
@@ -115,12 +116,16 @@ def discover_filings(
         accession = accessions[i]
         period_end = date.fromisoformat(report_dates[i])
         fiscal_year, fiscal_period = period_end.year, "FY"
+        if through_fy is not None and period_end.year > through_fy + 1:
+            continue
         if quarters is not None:
             context = quarters.get((accession, report_dates[i]))
             if context is None:
                 raise ValueError(f"Missing or ambiguous fiscal quarter for {accession}")
             fiscal_year, fiscal_period = context.fiscal_year, context.fiscal_period
         if since_fy is not None and fiscal_year < since_fy:
+            continue
+        if through_fy is not None and fiscal_year > through_fy:
             continue
         filings.append(
             ParsedFiling(
