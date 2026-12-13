@@ -356,7 +356,15 @@ To include older annual filings from SEC submission archives, run
 `uv run --group models python -m ingestion.backfill --ticker META --since-fy 2023`
 for one company. The lower bound applies to the filing's fiscal year. Comparative
 facts reported in a selected filing retain their original periods. Existing chunks
-are reused on repeat runs. The local EDGAR cache determines the available snapshot.
+are reused on repeat runs. To discover newer filings, use
+`make backfill ARGS="--since-fy 2023 --refresh-feeds"`. This refreshes submissions,
+the historical submission pages selected for the run, and companyfacts. Each issuer's
+refreshed responses enter the cache together after its backfill succeeds. Later runs
+read that snapshot and reuse cached filing documents.
+
+The `filing_amendments` table records 10-K/A and 10-Q/A metadata by accession for
+every amendment observed on the submissions pages read, including earlier years.
+Only original filings enter the search index.
 
 For quarterly filings, run `make backfill ARGS="--form 10-Q --since-fy 2026"`.
 This indexes Part I and Part II separately. Each filing contributes current
