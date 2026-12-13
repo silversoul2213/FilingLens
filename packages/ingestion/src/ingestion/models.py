@@ -22,6 +22,7 @@ from sqlalchemy import (
     Computed,
     DateTime,
     ForeignKey,
+    Index,
     Numeric,
     Text,
     UniqueConstraint,
@@ -60,6 +61,20 @@ class Filing(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+
+
+class FilingAmendment(Base):
+    """Amendments observed in submissions, retained for audit by accession."""
+
+    __tablename__ = "filing_amendments"
+
+    accession_number: Mapped[str] = mapped_column(primary_key=True)
+    cik: Mapped[str]
+    ticker: Mapped[str]
+    form_type: Mapped[str]
+    filed_date: Mapped[date]
+    period_end_date: Mapped[date | None]
+    primary_doc_url: Mapped[str | None]
 
 
 class Section(Base):
@@ -129,6 +144,16 @@ class Chunk(Base):
     """
 
     __tablename__ = "chunks"
+    __table_args__ = (
+        Index(
+            "ix_chunks_embedding_hnsw",
+            "embedding",
+            postgresql_using="hnsw",
+            postgresql_with={"m": 16, "ef_construction": 64},
+            postgresql_ops={"embedding": "vector_cosine_ops"},
+        ),
+        Index("ix_chunks_tsv_gin", "tsv", postgresql_using="gin"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     # Stable natural key (``{accession}:{section_key}:{index}``); backfill inserts

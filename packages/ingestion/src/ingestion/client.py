@@ -15,9 +15,11 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import sqlite3
 import time
 from collections import deque
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
+from contextlib import closing, contextmanager
 from pathlib import Path
 
 import httpx
@@ -73,22 +75,55 @@ class RateLimiter:
 
 
 class FileCache:
-    """Content cache for immutable EDGAR responses, keyed by URL (sha256)."""
+    """Disk cache with atomic feed updates and read-through for legacy .body files."""
 
     def __init__(self, cache_dir: str | Path) -> None:
         self._dir = Path(cache_dir)
+        self._db = self._dir / "responses.sqlite3"
 
-    def _path_for(self, url: str) -> Path:
-        digest = hashlib.sha256(url.encode("utf-8")).hexdigest()
-        return self._dir / f"{digest}.body"
+    @contextmanager
+    def _connection(self) -> Iterator[sqlite3.Connection]:
+        self._dir.mkdir(parents=True, exist_ok=True)
+        with closing(sqlite3.connect(self._db)) as db, db:
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS responses "
+                "(url TEXT PRIMARY KEY, body BLOB NOT NULL)"
+            )
+            yield db
 
     def get(self, url: str) -> bytes | None:
-        path = self._path_for(url)
+        if self._db.exists():
+            with self._connection() as db:
+                row = db.execute(
+                    "SELECT body FROM responses WHERE url = ?", (url,)
+                ).fetchone()
+                if row is not None:
+                    return bytes(row[0])
+        digest = hashlib.sha256(url.encode("utf-8")).hexdigest()
+        path = self._dir / f"{digest}.body"
         return path.read_bytes() if path.exists() else None
 
     def set(self, url: str, body: bytes) -> None:
-        self._dir.mkdir(parents=True, exist_ok=True)
-        self._path_for(url).write_bytes(body)
+        self.set_many({url: body})
+
+    def set_many(self, bodies: dict[str, bytes]) -> None:
+        with self._connection() as db:
+            db.executemany(
+                "INSERT OR REPLACE INTO responses VALUES (?, ?)", bodies.items()
+            )
+
+
+class PendingFeeds:
+    """Stage one issuer's fetched feeds until discovery and parsing succeed."""
+
+    def __init__(self, request: Callable[[str], Awaitable[httpx.Response]]) -> None:
+        self._request = request
+        self.bodies: dict[str, bytes] = {}
+
+    async def get_text(self, url: str) -> str:
+        if url not in self.bodies:
+            self.bodies[url] = (await self._request(url)).content
+        return self.bodies[url].decode("utf-8")
 
 
 class EdgarClient:
@@ -114,6 +149,12 @@ class EdgarClient:
         self._sleep = sleep
         self._limiter = RateLimiter(max_rps, clock=clock, sleep=sleep)
 
+    @contextmanager
+    def refresh_feeds(self) -> Iterator[PendingFeeds]:
+        pending = PendingFeeds(self._request_with_retry)
+        yield pending
+        self._cache.set_many(pending.bodies)
+
     async def get_bytes(self, url: str) -> bytes:
         """Return the response body for ``url``, from cache if present."""
         cached = self._cache.get(url)
@@ -133,7 +174,7 @@ class EdgarClient:
         while True:
             await self._limiter.acquire()
             response = await self._http.get(url, headers=headers)
-            if response.status_code < 400:
+            if response.is_success:
                 return response
             if (
                 response.status_code in _RETRYABLE_STATUSES

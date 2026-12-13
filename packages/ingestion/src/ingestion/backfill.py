@@ -19,8 +19,10 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from contextlib import AbstractContextManager, nullcontext
 from datetime import date
 from typing import Protocol
 
@@ -41,17 +43,23 @@ from ingestion.persistence import (
     delete_chunks_for_filing,
     delete_sections_for_filing,
     filing_ids_by_accession,
+    persist_amendments,
     persist_chunks,
     persist_facts,
     persist_filings,
     persist_sections,
     sections_for_filing,
 )
-from ingestion.submissions import ParsedFiling, discover_filings, submission_archives
+from ingestion.submissions import (
+    ParsedAmendment,
+    ParsedFiling,
+    discover_filings,
+    submission_archives,
+)
 from ingestion.universe import SPRINT_UNIVERSE, Company, company_for
 from ingestion.xbrl import (
     ParsedFact,
-    parse_company_facts,
+    parse_annual_facts,
     parse_quarter_facts,
     quarter_contexts,
     read_concepts,
@@ -88,13 +96,21 @@ async def fetch_and_parse_company(
     archives_base_url: str,
     since_fy: int | None = None,
     form_type: str = "10-K",
+    amendments: dict[str, ParsedAmendment] | None = None,
 ) -> tuple[list[ParsedFiling], list[ParsedFact]]:
     """Fetch a company's submissions + companyfacts and parse both."""
     if form_type not in {"10-K", "10-Q"}:
         raise ValueError(f"Unsupported filing form: {form_type}")
     submissions = await fetcher.get_text(submissions_url(api_base_url, company))
+    root = json.loads(submissions)
+    if (
+        not isinstance(root, dict)
+        or str(root.get("cik")).zfill(10) != company.cik
+        or "filings" not in root
+    ):
+        raise ValueError(f"Unexpected SEC submissions for {company.ticker}")
     companyfacts = await fetcher.get_text(companyfacts_url(api_base_url, company))
-    concepts = read_concepts(companyfacts) if form_type == "10-Q" else {}
+    concepts = read_concepts(companyfacts, expected_cik=company.cik)
     quarters = quarter_contexts(company, concepts) if form_type == "10-Q" else None
     pages = [submissions]
     if since_fy is not None:
@@ -109,6 +125,7 @@ async def fetch_and_parse_company(
             archives_base_url=archives_base_url,
             since_fy=since_fy,
             quarters=quarters,
+            amendments=amendments,
         ):
             by_accession.setdefault(filing.accession_number, filing)
     if quarters is not None:
@@ -119,7 +136,7 @@ async def fetch_and_parse_company(
         return list(by_accession.values()), parse_quarter_facts(
             company, concepts, contexts
         )
-    facts = parse_company_facts(company, companyfacts)
+    facts = parse_annual_facts(company, concepts)
     if since_fy is not None:
         facts = [fact for fact in facts if fact.accession_number in by_accession]
     return list(by_accession.values()), facts
@@ -245,6 +262,7 @@ async def backfill(
     rebuild_sections: bool = False,
     since_fy: int | None = None,
     form_type: str = "10-K",
+    refresh_feeds: Callable[[], AbstractContextManager[TextFetcher]] | None = None,
 ) -> dict[str, BackfillCounts]:
     """Fetch/parse/persist each company; return (filings, facts, sections, chunks).
 
@@ -256,23 +274,33 @@ async def backfill(
     """
     results: dict[str, BackfillCounts] = {}
     for company in companies:
-        filings, facts = await fetch_and_parse_company(
-            fetcher,
-            company,
-            api_base_url=api_base_url,
-            archives_base_url=archives_base_url,
-            since_fy=since_fy,
-            form_type=form_type,
+        amendments: dict[str, ParsedAmendment] = {}
+        with refresh_feeds() if refresh_feeds else nullcontext(fetcher) as feeds:
+            filings, facts = await fetch_and_parse_company(
+                feeds,
+                company,
+                api_base_url=api_base_url,
+                archives_base_url=archives_base_url,
+                since_fy=since_fy,
+                form_type=form_type,
+                amendments=amendments,
+            )
+            recorded = await persist_amendments(session, list(amendments.values()))
+            n_filings = await persist_filings(session, filings)
+            n_facts = await persist_facts(session, facts)
+            n_sections = await _load_sections(
+                fetcher, session, filings, rebuild=rebuild_sections
+            )
+            n_chunks = await _load_chunks(
+                session, filings, embedder, rebuild=rebuild_chunks or rebuild_sections
+            )
+            await session.commit()
+        _log.info(
+            "filing_amendments",
+            ticker=company.ticker,
+            observed=len(amendments),
+            inserted=recorded,
         )
-        n_filings = await persist_filings(session, filings)
-        n_facts = await persist_facts(session, facts)
-        n_sections = await _load_sections(
-            fetcher, session, filings, rebuild=rebuild_sections
-        )
-        n_chunks = await _load_chunks(
-            session, filings, embedder, rebuild=rebuild_chunks or rebuild_sections
-        )
-        await session.commit()
         results[company.ticker] = (n_filings, n_facts, n_sections, n_chunks)
     return results
 
@@ -306,6 +334,11 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
         "--since-fy",
         type=int,
         help="search SEC archives for filings from this fiscal year onward",
+    )
+    parser.add_argument(
+        "--refresh-feeds",
+        action="store_true",
+        help="refresh SEC JSON feeds while reusing cached filing documents",
     )
     parser.add_argument("--form", choices=("10-K", "10-Q"), default="10-K")
     args = parser.parse_args(argv)
@@ -353,6 +386,7 @@ async def _amain(argv: Sequence[str]) -> None:
                     rebuild_sections=args.rebuild_sections,
                     since_fy=args.since_fy,
                     form_type=args.form,
+                    refresh_feeds=client.refresh_feeds if args.refresh_feeds else None,
                 )
     finally:
         await engine.dispose()

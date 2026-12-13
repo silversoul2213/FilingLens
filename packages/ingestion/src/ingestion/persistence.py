@@ -11,15 +11,16 @@ Track A owns all DB writes today; these are the only writers.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import asdict
 from typing import Any, cast
 
 from sqlalchemy import CursorResult, delete, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ingestion.models import Base, Chunk, Fact, Filing, Section
+from ingestion.models import Base, Chunk, Fact, Filing, FilingAmendment, Section
 from ingestion.parser import ParsedSection
-from ingestion.submissions import ParsedFiling
+from ingestion.submissions import ParsedAmendment, ParsedFiling
 from ingestion.xbrl import ParsedFact
 
 # Widest table (facts) has 12 columns; 1000 rows/insert = 12k params, safely under
@@ -100,6 +101,17 @@ async def _bulk_insert_ignore(
         # is the ON CONFLICT-adjusted inserted count.
         total += cast("CursorResult[Any]", result).rowcount
     return total
+
+
+async def persist_amendments(
+    session: AsyncSession, amendments: Sequence[ParsedAmendment]
+) -> int:
+    return await _bulk_insert_ignore(
+        session,
+        FilingAmendment,
+        [asdict(a) for a in amendments],
+        index_elements=["accession_number"],
+    )
 
 
 async def persist_filings(

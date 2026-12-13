@@ -242,3 +242,26 @@ async def test_client_caches_body_on_disk(tmp_path: Path) -> None:
     assert first == second == "cached!"
     assert route.call_count == 1
     assert any(tmp_path.iterdir())  # a cache file was written
+
+
+async def test_refresh_http_failure_keeps_legacy_and_refreshed_bodies(
+    tmp_path: Path,
+) -> None:
+    import hashlib
+
+    root, facts = f"{_URL}/submissions", f"{_URL}/facts"
+    legacy_path = tmp_path / (hashlib.sha256(root.encode()).hexdigest() + ".body")
+    legacy_path.write_bytes(b"legacy")
+    cache = FileCache(tmp_path)
+    cache.set(facts, b"last good facts")
+
+    with respx.mock:
+        respx.get(root).mock(return_value=httpx.Response(200, text="new root"))
+        respx.get(facts).mock(return_value=httpx.Response(503))
+        async with httpx.AsyncClient() as http:
+            client = _make_client(http, tmp_path, FakeClock(), max_retries=0)
+            with pytest.raises(httpx.HTTPStatusError), client.refresh_feeds() as feeds:
+                assert await feeds.get_text(root) == "new root"
+                await feeds.get_text(facts)
+    assert cache.get(root) == b"legacy"
+    assert cache.get(facts) == b"last good facts"

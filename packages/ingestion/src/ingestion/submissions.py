@@ -31,6 +31,17 @@ class ParsedFiling:
     primary_doc_url: str
 
 
+@dataclass(frozen=True, slots=True)
+class ParsedAmendment:
+    accession_number: str
+    cik: str
+    ticker: str
+    form_type: str
+    filed_date: date
+    period_end_date: date | None
+    primary_doc_url: str | None
+
+
 def submission_archives(
     company: Company, submissions_json: str, since_fy: int
 ) -> list[str]:
@@ -55,6 +66,7 @@ def discover_filings(
     archives_base_url: str,
     since_fy: int | None = None,
     quarters: QuarterContexts | None = None,
+    amendments: dict[str, ParsedAmendment] | None = None,
 ) -> list[ParsedFiling]:
     """Select annual filings by default, or use XBRL periods for quarterly filings."""
     data = json.loads(submissions_json)
@@ -66,6 +78,10 @@ def discover_filings(
     report_dates = recent["reportDate"]
     primary_docs = recent["primaryDocument"]
 
+    columns = (forms, accessions, filing_dates, report_dates, primary_docs)
+    if any(not isinstance(col, list) or len(col) != len(forms) for col in columns):
+        raise ValueError(f"Incomplete SEC submissions columns for {company.ticker}")
+
     filings: list[ParsedFiling] = []
     selected_form = "10-K" if quarters is None else "10-Q"
     # A quarter in FY2026 can already have been filed in calendar 2025.
@@ -73,6 +89,24 @@ def discover_filings(
     if since_fy is not None and quarters is not None:
         earliest_filed_year = since_fy - 1
     for i, form in enumerate(forms):
+        if amendments is not None and form in {"10-K/A", "10-Q/A"}:
+            accession = accessions[i]
+            amendments.setdefault(
+                accession,
+                ParsedAmendment(
+                    accession,
+                    company.cik,
+                    company.ticker,
+                    form,
+                    date.fromisoformat(filing_dates[i]),
+                    date.fromisoformat(report_dates[i]) if report_dates[i] else None,
+                    _primary_doc_url(
+                        archives_base_url, company.cik_int, accession, primary_docs[i]
+                    )
+                    if primary_docs[i]
+                    else None,
+                ),
+            )
         if form != selected_form:  # exact match — excludes "10-K/A" amendments
             continue
         filed_date = date.fromisoformat(filing_dates[i])

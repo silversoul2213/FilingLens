@@ -100,3 +100,26 @@ def test_discover_filings_excludes_amendments() -> None:
     )
 
     assert [f.accession_number for f in filings] == ["0000000000-24-000001"]
+
+
+def test_quarterly_amendment_on_overlapping_pages_is_recorded_once() -> None:
+    from ingestion.submissions import ParsedAmendment
+
+    root = json.loads(_aapl_submissions())
+    recent = root["filings"]["recent"]
+    recent["form"][0] = "10-Q/A"
+    recent["reportDate"][0] = ""
+    amendments: dict[str, ParsedAmendment] = {}
+    for page in (root, recent):
+        originals = discover_filings(
+            company_for("AAPL"),
+            json.dumps(page),
+            archives_base_url=ARCHIVES,
+            quarters={},
+            amendments=amendments,
+        )
+        assert originals == []
+    assert list(amendments) == ["0000320193-26-000013"]
+    amended = next(iter(amendments.values()))
+    assert amended.form_type == "10-Q/A"
+    assert amended.period_end_date is None

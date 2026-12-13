@@ -52,8 +52,15 @@ class QuarterContext:
 QuarterContexts = dict[tuple[str, str], QuarterContext]
 
 
-def read_concepts(companyfacts_json: str) -> dict[str, Any]:
+def read_concepts(
+    companyfacts_json: str, *, expected_cik: str | None = None
+) -> dict[str, Any]:
     data = json.loads(companyfacts_json, parse_float=Decimal)
+    if expected_cik is not None:
+        if not isinstance(data, dict) or str(data.get("cik")).zfill(10) != expected_cik:
+            raise ValueError("Unexpected issuer in SEC companyfacts")
+        if not isinstance(data.get("facts"), dict) or not data["facts"].get(_TAXONOMY):
+            raise ValueError("Missing us-gaap taxonomy in SEC companyfacts")
     return dict(data.get("facts", {}).get(_TAXONOMY, {}))
 
 
@@ -128,15 +135,19 @@ def parse_quarter_facts(
 
 def parse_company_facts(company: Company, companyfacts_json: str) -> list[ParsedFact]:
     """Return the company's annual (FY) us-gaap facts from its companyfacts JSON."""
-    concepts = read_concepts(companyfacts_json)
+    return parse_annual_facts(company, read_concepts(companyfacts_json))
 
+
+def parse_annual_facts(company: Company, concepts: dict[str, Any]) -> list[ParsedFact]:
     # Pass 1: the set of fiscal-year-end dates, from annual-duration facts (any
     # tag) — these anchor which balance-sheet instants are FY-end balances.
     fiscal_year_ends: set[str] = set()
     for concept in concepts.values():
         for facts in concept.get("units", {}).values():
             for fact in facts:
-                if _is_annual_duration(fact):
+                if fact["form"] not in {"10-Q/A", "10-K/A"} and _is_annual_duration(
+                    fact
+                ):
                     fiscal_year_ends.add(fact["end"])
 
     # Pass 2: emit annual durations + FY-end instants, deduped by the natural
@@ -149,6 +160,8 @@ def parse_company_facts(company: Company, companyfacts_json: str) -> list[Parsed
     for tag, concept in concepts.items():
         for unit, facts in concept.get("units", {}).items():
             for fact in facts:
+                if fact["form"] in {"10-K/A", "10-Q/A"}:
+                    continue
                 if not _is_annual_duration(fact) and not _is_fiscal_year_end_instant(
                     fact, fiscal_year_ends
                 ):
