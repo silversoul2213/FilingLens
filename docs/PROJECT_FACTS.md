@@ -16,7 +16,7 @@ Narrowed to a tag-consistent 5 for the 3-day thin slice (see `docs/SPRINT_PLAN.m
 zero-padded CIK and the exact `us-gaap` XBRL tag that company uses for annual revenue —
 checked by hand against the SEC CompanyConcept API (§0.2). Track A ingestion and the
 Day-2 golden set both key off this mapping; a wrong tag silently yields empty facts for
-that company. The system ingests only these companies' filings; the golden eval set is
+that company. The sprint ingests these companies' filings; the golden eval set is
 written against them.
 
 | Ticker | CIK (10-digit) | Revenue XBRL tag (`us-gaap:`) |
@@ -37,3 +37,25 @@ at FY2018 and MSFT's at ~FY2010; both now report revenue under
 CompanyConcept data: AAPL FY2023 = 383,285,000,000). Only NVDA still files
 `us-gaap:Revenues`. The stale tags would have yielded empty revenue facts for the
 sprint's target years._
+
+
+## Tickers (25 — Phase 1 corpus)
+
+The original bootstrap list was recovered from Git commit `2358038`. SEC
+submissions confirm each ticker and CIK. The fiscal window covers each issuer's
+FY2023–FY2025, including quarterly periods that began in calendar 2022. Each
+year has one original 10-K and three original 10-Qs. The pinned issuer records
+are in [universe.py](../packages/ingestion/src/ingestion/universe.py).
+
+```
+AAPL, MSFT, NVDA, GOOGL, AMZN, META, AVGO, ORCL, CRM, ADBE,
+AMD, INTC, CSCO, QCOM, TXN, IBM, NOW, INTU, MU, AMAT,
+ADI, LRCX, KLAC, PANW, SNPS
+```
+
+During FY2023–FY2025, annual consolidated revenue appears under
+`us-gaap:Revenues` for NVDA, ORCL, ADBE, QCOM, IBM and INTU, and under
+`us-gaap:RevenueFromContractWithCustomerExcludingAssessedTax` for the other
+issuers except Alphabet. Alphabet switched from the latter tag in FY2023 and
+FY2024 to `us-gaap:Revenues` in FY2025. The ingestion ledger keeps the source tag
+from each filing.

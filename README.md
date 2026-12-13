@@ -39,7 +39,7 @@ This status table is the honest core of the README. It maps directly to the sing
 | Phase  | Name                                            | Status         | Notes                                                                                                                                 |
 | ------ | ----------------------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | **0**  | Foundations & walking skeleton                  | ✅ **Built**   | Gate passed 2026-07-08 (`phase-0-complete`). CI green on PR #1; qa-gatekeeper + code-reviewer PASS. One request flows web → API → DB. |
-| **1**  | EDGAR ingestion & parsing                       | 🟡 In progress | Five-company annual and quarterly backfills, filing sections, and XBRL facts. The formal gate requires the broader corpus.            |
+| **1**  | EDGAR ingestion & parsing                       | 🟡 In progress | The 25-issuer corpus covers FY2023–FY2025. The formal section and fact samples are pending.                                           |
 | **2**  | Chunking, indexing, hybrid retrieval + reranker | 🟡 In progress | pgvector, FTS, BGE embeddings, RRF fusion, and cross-encoder reranking run against the local index.                                   |
 | **3**  | Golden QA dataset, eval harness, tracing        | 🟡 In progress | Draft questions, validation, recording, and replay scores. Gold answers and tracing are pending.                                      |
 | **4**  | Fast path with the cited ask API                | 🟡 In progress | JSON and SSE endpoints run a versioned answer prompt and return filing citations or abstention.                                       |
@@ -372,6 +372,16 @@ quarter-end balances and durations whose dates match the reported quarter or
 year-to-date window. For Q2 and Q3, the ledger uses separate period labels
 such as `Q2` and `Q2_YTD`. The answer verifier currently supports annual
 numeric lookups.
+
+To ingest the original 25-issuer corpus for FY2023–FY2025, run both forms:
+
+```sh
+make backfill UNIVERSE=phase1 ARGS="--form 10-K --since-fy 2023 --through-fy 2025"
+make backfill UNIVERSE=phase1 ARGS="--form 10-Q --since-fy 2023 --through-fy 2025"
+```
+
+Repeat backfills reuse existing sections. Use `--rebuild-sections` to apply a
+parser update to a previously indexed filing.
 
 ## Evaluation
 
