@@ -197,10 +197,13 @@ async def test_backfill_rebuild_sections_reparses_and_rechunks(
     first = await backfill(
         client, db_session, aapl, embedder, api_base_url=API, archives_base_url=ARCHIVES
     )
-    # A plain re-run is a no-op (idempotent)...
+    # Repeat runs reuse the current section boundaries. Parser upgrades require
+    # a rebuild so revised section keys cannot overlap existing sections.
+    client.requested.clear()
     plain = await backfill(
         client, db_session, aapl, embedder, api_base_url=API, archives_base_url=ARCHIVES
     )
+    assert _FY2023_DOC_URL not in client.requested
     # ...but --rebuild-sections drops each filing's sections + chunks and re-parses.
     rebuilt = await backfill(
         client,
