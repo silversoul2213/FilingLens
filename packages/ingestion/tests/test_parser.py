@@ -298,3 +298,42 @@ def test_quarter_repeated_print_headers_keep_microsoft_body() -> None:
     ]
     assert "Fair Value Measurements" in sections["part_i_item_1"].text
     assert "Refer to" in sections["part_ii_item_1"].text
+
+
+def test_annual_headings_accept_colons_dashes_and_indentation() -> None:
+    html = (
+        "<p>ITEM 1: Business</p><p>ITEM 1A: Risk Factors</p>"
+        "<p> ITEM 1 - BUSINESS</p><p>Company overview.</p>"
+        "<p> ITEM 1A - RISK FACTORS</p><p>Risk discussion.</p>"
+    )
+    body = parse_sections(html)
+    assert [s.section_key for s in body] == ["item_1", "item_1a"]
+    assert "Company overview." in body[0].text
+
+
+def test_annual_cross_reference_with_report_suffix_stays_inside_risk_section() -> None:
+    html = (
+        "<p>Item 1. Business</p><p>Our products.</p>"
+        "<p>Item 1A. Risk Factors</p>"
+        '<p>See <a href="#business">Item 1. Business</a> of this report.</p>'
+    )
+    body = parse_sections(html)
+    assert [s.section_key for s in body] == ["item_1", "item_1a"]
+    assert "of this report." in body[1].text
+
+
+def test_quarter_headings_handle_zero_width_separators_and_controls_title() -> None:
+    html = (
+        "<p>Part I - Financial Information</p><p>\u200b</p>"
+        "<p>Item 1 - Financial Statements</p><p>Revenue and expenses.</p>"
+        "<p>Item 9A. Controls and Procedures</p><p>Controls narrative.</p>"
+        "<p>Part II - Other Information</p><p>Item 1: Legal Proceedings</p>"
+        "<p>Disputes.</p>"
+    )
+    body = parse_sections(html, form_type="10-Q")
+    assert [s.section_key for s in body] == [
+        "part_i_item_1",
+        "part_i_item_4",
+        "part_ii_item_1",
+    ]
+    assert "Controls narrative." in body[1].text
