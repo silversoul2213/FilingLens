@@ -49,6 +49,7 @@ _ITEM_HEADER = re.compile(
     + rf")\s*{_ITEM_DELIMITER}\s+([A-Z][^\n]*)"
 )
 _REPORT_REFERENCE = re.compile(r"\s+of this (?:annual |quarterly )?report\b", re.I)
+_DETACHED_PERIOD = re.compile(r"\s+\.[ \t]*(?=\n|$)")
 
 
 def _item_headers(
@@ -59,6 +60,13 @@ def _item_headers(
         match
         for match in _ITEM_HEADER.finditer(text, start, stop)
         if not _REPORT_REFERENCE.match(text, match.end(), stop)
+        # An inline reference can print “Item 1A: Risk Factors” followed by a
+        # period in the next HTML node. Annual body headings in this layout
+        # use a period after the item number.
+        and not (
+            text[match.end(1) : match.start(2)].strip() == ":"
+            and _DETACHED_PERIOD.match(text, match.end(), stop)
+        )
     ]
 
 
