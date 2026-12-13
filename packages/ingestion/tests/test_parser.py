@@ -429,3 +429,22 @@ def test_section_spans_remain_ordered_and_round_trip(
         assert previous_end <= section.char_start < section.char_end <= len(source)
         assert section.text == source[section.char_start : section.char_end]
         previous_end = section.char_end
+
+
+def test_report_reference_with_detached_punctuation_stays_in_body() -> None:
+    html = (
+        "<p>Item 1. Business</p><p>Company description.</p>"
+        "<p>Item 1A. Risk Factors</p><p>Risk discussion.</p>"
+        "<p>Item 1C. Cybersecurity</p>"
+        '<p>See <a href="#risks">Item 1A: Risk Factors</a>.</p>'
+        "<p>Item 2. Properties</p><p>Locations.</p>"
+    )
+    sections = parse_sections(html)
+    assert [s.section_key for s in sections] == [
+        "item_1",
+        "item_1a",
+        "item_1c",
+        "item_2",
+    ]
+    assert "Risk discussion." in sections[1].text
+    assert "Item 1A: Risk Factors" in sections[2].text
