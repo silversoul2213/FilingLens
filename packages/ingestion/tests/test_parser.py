@@ -337,3 +337,26 @@ def test_quarter_headings_handle_zero_width_separators_and_controls_title() -> N
         "part_ii_item_1",
     ]
     assert "Controls narrative." in body[1].text
+
+
+def test_contents_links_resolve_ambiguous_annual_body() -> None:
+    html = (
+        '<table><tr><td><a href="#business">Item 1. Business</a></td></tr>'
+        '<tr><td><a href="#risks">Item 1A. Risk Factors</a></td></tr>'
+        '<tr><td><a href="#financials">Item 8. Financial Statements</a></td></tr>'
+        "</table>"
+        '<p id="business">Item 1. Business</p><p>Company description.</p>'
+        '<p id="risks">Item 1A. Risk Factors</p><p>Risk discussion.</p>'
+        "<p>Item 1. Business</p><p>Additional reference.</p>"
+        '<p id="financials">Item 8. Financial Statements</p><p>Financial tables.</p>'
+    )
+    sections = parse_sections(html)
+    assert [section.section_key for section in sections] == [
+        "item_1",
+        "item_1a",
+        "item_8",
+    ]
+    assert "Company description." in sections[0].text
+    assert "Additional reference." in sections[1].text
+    text = normalize_filing_html(html)
+    assert all(text[s.char_start : s.char_end] == s.text for s in sections)

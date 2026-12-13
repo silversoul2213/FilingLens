@@ -265,3 +265,15 @@ async def test_refresh_http_failure_keeps_legacy_and_refreshed_bodies(
                 await feeds.get_text(facts)
     assert cache.get(root) == b"legacy"
     assert cache.get(facts) == b"last good facts"
+
+
+async def test_retry_applies_bounded_jitter_to_backoff(tmp_path: Path) -> None:
+    clock = FakeClock()
+    with respx.mock:
+        respx.get(_URL).mock(
+            side_effect=[httpx.Response(503), httpx.Response(503), httpx.Response(200)]
+        )
+        async with httpx.AsyncClient() as http:
+            client = _make_client(http, tmp_path, clock, jitter=lambda: 0.5)
+            await client.get_text(_URL)
+    assert clock.total_slept == pytest.approx(3.375)
