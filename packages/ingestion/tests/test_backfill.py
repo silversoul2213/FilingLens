@@ -546,3 +546,56 @@ async def test_failed_refresh_preserves_previous_issuer_feeds(
             )
     assert cache.get(root_url) == b"old submission"
     assert cache.get(facts_url) == b"old facts"
+
+
+def test_phase_one_selects_original_bootstrap_universe() -> None:
+    selected = companies_for_args(parse_args(["--universe", "phase1"]))
+    expected = {
+        "AAPL",
+        "MSFT",
+        "NVDA",
+        "GOOGL",
+        "AMZN",
+        "META",
+        "AVGO",
+        "ORCL",
+        "CRM",
+        "ADBE",
+        "AMD",
+        "INTC",
+        "CSCO",
+        "QCOM",
+        "TXN",
+        "IBM",
+        "NOW",
+        "INTU",
+        "MU",
+        "AMAT",
+        "ADI",
+        "LRCX",
+        "KLAC",
+        "PANW",
+        "SNPS",
+    }
+    assert {c.ticker for c in selected} == expected
+    assert len({c.cik for c in selected}) == len(selected) == 25
+    assert all(company_for(c.ticker) == c for c in selected)
+    assert companies_for_args(parse_args(["--universe", "sprint"])) == SPRINT_UNIVERSE
+
+
+async def test_backfill_caps_report_year_and_fact_accessions() -> None:
+    filings, facts = await fetch_and_parse_company(
+        _aapl_client(),
+        company_for("AAPL"),
+        api_base_url=API,
+        archives_base_url=ARCHIVES,
+        since_fy=2023,
+        through_fy=2023,
+    )
+    assert [f.accession_number for f in filings] == ["0000320193-23-000106"]
+    assert {f.accession_number for f in facts} == {"0000320193-23-000106"}
+
+
+def test_reversed_fiscal_window_is_rejected() -> None:
+    with pytest.raises(SystemExit):
+        parse_args(["--all", "--since-fy", "2025", "--through-fy", "2023"])
