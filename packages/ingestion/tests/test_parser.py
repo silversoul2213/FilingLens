@@ -12,6 +12,8 @@ import functools
 from pathlib import Path
 
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
 
 from ingestion.parser import (
     _ORDINAL,
@@ -360,3 +362,70 @@ def test_contents_links_resolve_ambiguous_annual_body() -> None:
     assert "Additional reference." in sections[1].text
     text = normalize_filing_html(html)
     assert all(text[s.char_start : s.char_end] == s.text for s in sections)
+
+
+@pytest.mark.parametrize(
+    ("accession", "source", "form_type"),
+    [
+        ("0000858877-23-000023", "csco_10k_2023.htm.gz", "10-K"),
+        ("0000320193-26-000013", "aapl_10q_2026_q2.htm.gz", "10-Q"),
+        ("0001193125-26-191507", "msft_10q_2026_q3.htm.gz", "10-Q"),
+    ],
+)
+def test_real_filing_boundaries_match_contents_references(
+    accession: str, source: str, form_type: str
+) -> None:
+    import gzip
+    import json
+    from hashlib import sha256
+
+    references = [
+        json.loads(line)
+        for line in (FIXTURES / "phase1" / "sections.jsonl").read_text().splitlines()
+    ]
+    raw = gzip.decompress((FIXTURES / source).read_bytes()).decode()
+    sections = {s.section_key: s for s in parse_sections(raw, form_type=form_type)}
+    selected = [row for row in references if row["accession"] == accession]
+    assert len(selected) == 6
+    for ref in selected:
+        section = sections[ref["key"]]
+        assert (section.char_start, section.char_end) == (ref["start"], ref["end"])
+        assert sha256(section.text.encode()).hexdigest() == ref["sha256"]
+
+
+@given(
+    quarterly=st.booleans(),
+    bodies=st.lists(
+        st.text(alphabet="abc XYZ .01234", min_size=1, max_size=40),
+        min_size=3,
+        max_size=3,
+    ),
+)
+def test_section_spans_remain_ordered_and_round_trip(
+    quarterly: bool, bodies: list[str]
+) -> None:
+    if quarterly:
+        titles = [
+            "<p>Part I</p><p>Item 1. Financial Statements</p>",
+            "<p>Item 2. Management Discussion</p>",
+            "<p>Part II</p><p>Item 1. Legal Proceedings</p>",
+        ]
+        keys = ["part_i_item_1", "part_i_item_2", "part_ii_item_1"]
+    else:
+        titles = [
+            "<p>Item 1. Business</p>",
+            "<p>Item 1A. Risk Factors</p>",
+            "<p>Item 7. Management Discussion</p>",
+        ]
+        keys = ["item_1", "item_1a", "item_7"]
+    html = "".join(
+        f"{title}<p>{body}</p>" for title, body in zip(titles, bodies, strict=True)
+    )
+    sections = parse_sections(html, form_type="10-Q" if quarterly else "10-K")
+    source = normalize_filing_html(html)
+    assert [section.section_key for section in sections] == keys
+    previous_end = 0
+    for section in sections:
+        assert previous_end <= section.char_start < section.char_end <= len(source)
+        assert section.text == source[section.char_start : section.char_end]
+        previous_end = section.char_end

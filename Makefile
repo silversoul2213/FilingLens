@@ -1,6 +1,6 @@
 # FilingLens — task runner. Every target promised in CLAUDE.md is present.
 .PHONY: setup dev test-fast test test-api test-web e2e e2e-live lint typecheck \
-        eval eval-corpus eval-full gate api-types record-cassettes migrate backfill
+        eval eval-corpus eval-ingestion eval-full gate api-types record-cassettes migrate backfill
 
 GOLDEN ?= packages/evals/golden/golden_v1.jsonl
 REPLAY ?= data/evals/replay.jsonl
@@ -84,6 +84,10 @@ typecheck:
 
 eval:
 	uv run --locked python -m evals run --golden "$(GOLDEN)" --replay "$(REPLAY)"
+
+# Requires the Phase 1 corpus and the two FY2026 quarterly demo fixtures in Postgres.
+eval-ingestion:
+	uv run --locked python scripts/eval_ingestion.py
 
 eval-corpus:
 	HF_HUB_OFFLINE=1 uv run --locked --group models python scripts/eval_sec_fixtures.py

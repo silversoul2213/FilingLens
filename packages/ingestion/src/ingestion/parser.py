@@ -4,11 +4,9 @@ Quarterly filings scope each Item to Part I or Part II.
 
 Thin scope (spot-check, log failures, do NOT chase accuracy): normalize the
 filing HTML to plain text, locate the body's ``Item N.`` headers, and slice the
-text into non-overlapping sections between consecutive headers. A 10-K's table of
-contents lists every item once before the body repeats them, so the body run is
-found where the item ordinal first resets (the TOC's last item → the body's Item
-1); a filing with no TOC has no reset and every header is a body header (the
-"header-regex fallback").
+text into non-overlapping sections between consecutive headers. The parser uses
+item order to find a 10-K's body and tries linked contents when that order is
+ambiguous.
 
 ``char_start`` / ``char_end`` index into the FILING's normalized text (matching
 the ``sections`` table spans, CONTRACT §3), and ``text`` is exactly that slice.
@@ -25,6 +23,7 @@ from dataclasses import dataclass
 
 import structlog
 from bs4 import BeautifulSoup, XMLParsedAsHTMLWarning
+from bs4.element import NavigableString, Tag
 
 _log = structlog.get_logger(__name__)
 
@@ -74,17 +73,87 @@ class ParsedSection:
     text: str
 
 
-def normalize_filing_html(html: str) -> str:
-    """HTML → normalized plain text: drop inline-XBRL hidden data, collapse space."""
+def _filing_soup(html: str) -> BeautifulSoup:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", XMLParsedAsHTMLWarning)
         soup = BeautifulSoup(html, "lxml")
     for hidden in soup.find_all("ix:hidden"):
         hidden.decompose()
-    text = soup.get_text("\n")
-    text = re.sub(r"[ \t ]+", " ", text)
-    text = re.sub(r"\n\s*\n+", "\n", text)
-    return text.strip()
+    return soup
+
+
+def _normalized_text(soup: BeautifulSoup) -> str:
+    text = re.sub(r"[ \t ]+", " ", soup.get_text("\n"))
+    return re.sub(r"\n\s*\n+", "\n", text).strip()
+
+
+def normalize_filing_html(html: str) -> str:
+    """Extract visible text with stable offsets shared by both parse strategies."""
+    return _normalized_text(_filing_soup(html))
+
+
+_TOC_ITEM = re.compile(r"^Item\s*([0-9]+[A-Z]?)\s*[.:–—-]", re.I)
+_ANCHOR_MARKER = re.compile(r"\ue000[0-9]+\ue001\n")
+
+
+def _linked_body_starts(soup: BeautifulSoup, text: str) -> list[tuple[int, str]]:
+    """Recover an ordered annual item run from a complete linked contents table."""
+    if "\ue000" in text:
+        return []
+    for table in soup.find_all("table"):
+        targets: dict[str, Tag] = {}
+        for row in table.find_all("tr"):
+            if row.find_parent("table") is not table:
+                continue
+            caption = row.get_text(" ", strip=True)
+            match = _TOC_ITEM.match(caption)
+            if match is None or "[reserved]" in caption.casefold():
+                continue
+            token = match[1].upper()
+            if token not in _ORDINAL:
+                continue
+            for link in row.find_all("a", href=re.compile(r"^#[^#]+$")):
+                href = link.get("href")
+                if isinstance(href, str):
+                    target = soup.find(id=href[1:]) or soup.find(
+                        None, attrs={"name": href[1:]}
+                    )
+                    if target is not None:
+                        targets.setdefault(token, target)
+                        break
+        keys = list(targets)
+        if (
+            len(keys) < 3
+            or keys[0] != "1"
+            or keys != sorted(keys, key=_ORDINAL.__getitem__)
+        ):
+            continue
+        markers = [NavigableString(f"\ue000{i}\ue001") for i in range(len(keys) + 1)]
+        table.insert_after(markers[0])
+        for node, marker in zip(targets.values(), markers[1:], strict=True):
+            node.insert_before(marker)
+        marked = _normalized_text(soup)
+        for marker in markers:
+            marker.extract()
+        matches = list(_ANCHOR_MARKER.finditer(marked))
+        if [m[0].strip() for m in matches] != markers or _ANCHOR_MARKER.sub(
+            "", marked
+        ) != text:
+            continue
+        removed = len(matches[0][0])
+        result: list[tuple[int, str]] = []
+        for token, marker_match in zip(keys, matches[1:], strict=True):
+            offset = marker_match.start() - removed
+            removed += len(marker_match[0])
+            headers = _item_headers(text, offset, min(len(text), offset + 240))
+            if not headers or headers[0][1].upper() != token:
+                break
+            result.append((headers[0].start(), token))
+        if len(result) == len(keys):
+            body_tokens = {m[1].upper() for m in _item_headers(text, result[0][0])}
+            if body_tokens <= targets.keys():
+                return result
+    return []
 
 
 # Inline tags can split a word across normalized lines (e.g. FINANCI / AL).
@@ -143,18 +212,32 @@ def _quarter_sections(text: str) -> list[ParsedSection]:
 
 def parse_sections(html: str, *, form_type: str = "10-K") -> list[ParsedSection]:
     """Extract canonical sections with offsets into the normalized filing text."""
-    text = normalize_filing_html(html)
+    soup = _filing_soup(html)
+    text = _normalized_text(soup)
     if form_type == "10-Q":
         return _quarter_sections(text)
     if form_type != "10-K":
         raise ValueError(f"Unsupported filing form: {form_type}")
+    try:
+        return _annual_sections(text)
+    except ValueError:
+        linked_starts = _linked_body_starts(soup, text)
+        if not linked_starts:
+            raise
+        return _annual_sections(text, linked_starts)
+
+
+def _annual_sections(
+    text: str, starts: list[tuple[int, str]] | None = None
+) -> list[ParsedSection]:
     # Only a header that STARTS its line is a real section boundary. The same
     # "Item 1A." string mid-sentence (a cross-reference) or in a running page
     # header also matches _ITEM_HEADER but is not a section start; this one signal
     # separates the ~22 true headers from the false matches that otherwise spawn
     # duplicate, non-monotonic section_keys (NVDA's 10-K had 50 matches, 22 real).
-    matches = [(m.start(), m.group(1).upper()) for m in _item_headers(text)]
-    starts = _body_item_starts(matches)
+    if starts is None:
+        matches = [(m.start(), m.group(1).upper()) for m in _item_headers(text)]
+        starts = _body_item_starts(matches)
     if not starts:
         raise ValueError("no Item sections found in filing HTML — parser failed")
 

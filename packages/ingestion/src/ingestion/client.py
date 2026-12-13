@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import random
 import sqlite3
 import time
 from collections import deque
@@ -138,6 +139,7 @@ class EdgarClient:
         max_rps: int = 10,
         max_retries: int = 3,
         backoff_base: float = 1.0,
+        jitter: Callable[[], float] = random.random,
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
@@ -146,6 +148,7 @@ class EdgarClient:
         self._cache = cache
         self._max_retries = max_retries
         self._backoff_base = backoff_base
+        self._jitter = jitter
         self._sleep = sleep
         self._limiter = RateLimiter(max_rps, clock=clock, sleep=sleep)
 
@@ -181,7 +184,8 @@ class EdgarClient:
                 and attempt < self._max_retries
             ):
                 attempt += 1
-                await self._sleep(self._backoff_base * 2 ** (attempt - 1))
+                delay = self._backoff_base * 2 ** (attempt - 1)
+                await self._sleep(delay * (1 + self._jitter() / 4))
                 continue
             # Non-retryable client error, or retries exhausted: always raises.
             response.raise_for_status()

@@ -25,3 +25,13 @@ on individual pages and splits words in the body headings across inline elements
 | ------------------------- | ---------- | ---------------------------------------------------------------------------------------------------------- |
 | `aapl_10q_2026_q2.htm.gz` | 2026-12-12 | [Apple FY2026 Q2](https://www.sec.gov/Archives/edgar/data/320193/000032019326000013/aapl-20260328.htm)     |
 | `msft_10q_2026_q3.htm.gz` | 2026-12-12 | [Microsoft FY2026 Q3](https://www.sec.gov/Archives/edgar/data/789019/000119312526191507/msft-20260331.htm) |
+
+## Phase 1 section and XBRL references
+
+`csco_10k_2023.htm.gz` is the complete Cisco FY2023 10-K, recorded on 2026-12-13.
+It includes a line-start reference to Item 1 inside Risk Factors. The offline
+regression uses Cisco's linked contents to check the first six body boundaries.
+[SEC primary document](https://www.sec.gov/Archives/edgar/data/858877/000085887723000023/csco-20230729.htm)
+
+The [Phase 1 reference files](phase1/README.md) document the scored sample and
+how to reproduce both checks.
