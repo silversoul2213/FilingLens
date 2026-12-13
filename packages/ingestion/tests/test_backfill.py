@@ -400,3 +400,149 @@ async def test_apple_quarter_survives_backfill_and_replay(
         ("Q2", "2025-12-28", "2026-03-28", Decimal("111184000000")),
         ("Q2_YTD", "2025-09-28", "2026-03-28", Decimal("254940000000")),
     }
+
+
+@pytest.mark.integration
+async def test_feed_refresh_discovers_filing_and_records_amendment_once(
+    db_session: AsyncSession,
+    tmp_path: Path,
+) -> None:
+    import httpx
+    from sqlalchemy import text
+
+    from ingestion.client import EdgarClient, FileCache
+
+    aapl = company_for("AAPL")
+    root_url = submissions_url(API, aapl)
+    facts_url = companyfacts_url(API, aapl)
+    root = json.loads((FIXTURES / "submissions_aapl.json").read_text())
+    recent = root["filings"]["recent"]
+    old = {
+        **root,
+        "filings": {"files": [], "recent": {k: v[3:] for k, v in recent.items()}},
+    }
+    amendment = "0000320193-24-999999"
+    for key, val in {
+        "form": "10-K/A",
+        "accessionNumber": amendment,
+        "filingDate": "2024-11-02",
+        "reportDate": "2024-09-28",
+        "primaryDocument": "amended.htm",
+        "primaryDocDescription": "10-K/A",
+    }.items():
+        recent[key].append(val)
+    facts = json.loads((FIXTURES / "companyfacts_aapl.json").read_text())
+    usd = facts["facts"]["us-gaap"][aapl.revenue_tag]["units"]["USD"]
+    usd.append(
+        {
+            **next(f for f in usd if f["form"] == "10-K" and f["fp"] == "FY"),
+            "accn": amendment,
+            "form": "10-K/A",
+        }
+    )
+    cache = FileCache(tmp_path)
+    cache.set(root_url, json.dumps(old).encode())
+    cache.set(facts_url, json.dumps(facts).encode())
+    html = (FIXTURES / "aapl_10k_2023_excerpt.htm").read_bytes()
+    cache.set(_FY2023_DOC_URL, html)
+    new_doc = f"{ARCHIVES}/edgar/data/320193/000032019324000123/aapl-20240928.htm"
+    responses = {
+        root_url: json.dumps(root).encode(),
+        facts_url: json.dumps(facts).encode(),
+        new_doc: html,
+    }
+    requests: list[str] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        requests.append(url)
+        return httpx.Response(200, content=responses[url])
+
+    assert parse_args(["--ticker", "AAPL", "--refresh-feeds"]).refresh_feeds
+    await _purge_aapl(db_session)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http:
+        client = EdgarClient(http, user_agent="Test example@example.org", cache=cache)
+
+        async def run(refresh: bool) -> tuple[int, int, int, int]:
+            result = await backfill(
+                client,
+                db_session,
+                [aapl],
+                FakeEmbedder(EMBEDDING_DIM),
+                api_base_url=API,
+                archives_base_url=ARCHIVES,
+                refresh_feeds=client.refresh_feeds if refresh else None,
+            )
+            return result["AAPL"]
+
+        assert (await run(False))[0] == 1
+        assert requests == []
+        assert (await run(True))[0] == 1
+        assert requests == [root_url, facts_url, new_doc]
+        assert await run(False) == (0, 0, 0, 0)
+        assert await run(True) == (0, 0, 0, 0)
+        assert requests.count(new_doc) == 1
+    assert (
+        await db_session.execute(
+            text(
+                "SELECT form_type, ticker, primary_doc_url FROM filing_amendments "
+                "WHERE accession_number=:acc"
+            ),
+            {"acc": amendment},
+        )
+    ).one() == (
+        "10-K/A",
+        "AAPL",
+        f"{ARCHIVES}/edgar/data/320193/000032019324999999/amended.htm",
+    )
+    assert (
+        await db_session.scalar(
+            select(Filing.id).where(Filing.accession_number == amendment)
+        )
+        is None
+    )
+    assert (
+        await db_session.scalar(
+            select(Fact.id).where(Fact.accession_number == amendment)
+        )
+        is None
+    )
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        b"not JSON",
+        b'{"error":"temporarily unavailable"}',
+        b'{"cik":123,"facts":{"us-gaap":{}}}',
+    ],
+)
+async def test_failed_refresh_preserves_previous_issuer_feeds(
+    tmp_path: Path, bad: bytes
+) -> None:
+    import httpx
+
+    from ingestion.client import EdgarClient, FileCache
+
+    aapl = company_for("AAPL")
+    root_url, facts_url = submissions_url(API, aapl), companyfacts_url(API, aapl)
+    cache = FileCache(tmp_path)
+    cache.set(root_url, b"old submission")
+    cache.set(facts_url, b"old facts")
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        body = (
+            (FIXTURES / "submissions_aapl.json").read_bytes()
+            if str(request.url) == root_url
+            else bad
+        )
+        return httpx.Response(200, content=body)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http:
+        client = EdgarClient(http, user_agent="Test example@example.org", cache=cache)
+        with pytest.raises(ValueError), client.refresh_feeds() as feeds:
+            await fetch_and_parse_company(
+                feeds, aapl, api_base_url=API, archives_base_url=ARCHIVES
+            )
+    assert cache.get(root_url) == b"old submission"
+    assert cache.get(facts_url) == b"old facts"
