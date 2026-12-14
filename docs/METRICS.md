@@ -15,19 +15,19 @@ This file is the single source of truth for progress. Rules:
 
 ## Phase status
 
-| Phase | Name                           | Gate passed   | Tag                | Notes                                                                                                                 |
-| ----- | ------------------------------ | ------------- | ------------------ | --------------------------------------------------------------------------------------------------------------------- |
-| 0     | Foundations & walking skeleton | ✅ 2026-07-08 | `phase-0-complete` | CI green on PR #1; qa-gatekeeper + code-reviewer PASS; W1 (request-id on 500s) fixed in-gate                          |
-| 1     | EDGAR ingestion & parsing      | —             | —                  | Local data and quality checks complete. Independent review pending.                                                   |
-| 2     | Chunk, index, hybrid retrieval | —             | —                  | 60-query development benchmark. Hybrid recall and latency meet target. Reranking misses its lift and latency targets. |
-| 3     | Golden dataset & eval harness  | —             | —                  | Seeded record and replay subsets, citation recall, latency and cost. Reference answers await authoring.               |
-| 4     | Fast path + /ask API           | —             | —                  | Cited JSON and SSE with stage timings and estimated model cost. Recorded answer quality remains unmeasured.           |
-| 5     | Router cascade                 | —             | —                  |                                                                                                                       |
-| 6     | Frontend v1                    | —             | —                  | All 25 issuers selectable. The browser stores the five latest successful question/filter combinations locally.        |
-| 7     | Deep path agents               | —             | —                  | Typed annual, quarter and YTD fact operations available through `POST /calculate` and the local CLI.                  |
-| 8     | Verifier + ablations           | —             | —                  | Eight known-correct annual fixture claims accepted on the expanded corpus. Live ablations remain pending.             |
-| 9     | Frontend v2 + LLMOps           | —             | —                  | Full-section citation highlighting, annual risk comparisons, and a successful PostgreSQL restore drill.               |
-| 10    | Ship                           | —             | —                  |                                                                                                                       |
+| Phase | Name                           | Gate passed   | Tag                | Notes                                                                                                                                      |
+| ----- | ------------------------------ | ------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| 0     | Foundations & walking skeleton | ✅ 2026-07-08 | `phase-0-complete` | CI green on PR #1; qa-gatekeeper + code-reviewer PASS; W1 (request-id on 500s) fixed in-gate                                               |
+| 1     | EDGAR ingestion & parsing      | —             | —                  | Local data and quality checks complete. Independent review pending.                                                                        |
+| 2     | Chunk, index, hybrid retrieval | —             | —                  | 60-query development benchmark. Hybrid recall and latency meet target. Reranking misses its lift and latency targets.                      |
+| 3     | Golden dataset & eval harness  | —             | —                  | Seeded record and replay subsets, citation recall, latency and cost. Reference answers await authoring.                                    |
+| 4     | Fast path + /ask API           | —             | —                  | Cited JSON and SSE with stage timings and estimated model cost. Recorded answer quality remains unmeasured.                                |
+| 5     | Router cascade                 | —             | —                  | Explicit annual delta questions route to deterministic retrieval and calculation. Classifier training and held-out validation remain open. |
+| 6     | Frontend v1                    | —             | —                  | All 25 issuers selectable. The browser stores the five latest successful question/filter combinations locally.                             |
+| 7     | Deep path agents               | —             | —                  | Typed annual, quarter and YTD calculations. The ask API resolves and cites both operands for explicit annual deltas.                       |
+| 8     | Verifier + ablations           | —             | —                  | Eight known-correct annual fixture claims accepted on the expanded corpus. Live ablations remain pending.                                  |
+| 9     | Frontend v2 + LLMOps           | —             | —                  | Full-section citation highlighting, annual risk comparisons, and a successful PostgreSQL restore drill.                                    |
+| 10    | Ship                           | —             | —                  |                                                                                                                                            |
 
 ---
 
@@ -133,13 +133,26 @@ year or metric, or append an unsupported claim. The observed false rejection
 count was 0/8 per configuration. This sample measures the structural and
 numeric verifier. Faithfulness from live model responses remains unmeasured.
 
-| Date       | Phase | Check                                  | Result                                                        | Scope                                                                                                                                                                                           |
-| ---------- | ----- | -------------------------------------- | ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 2026-12-15 | 7     | Exact quarterly and YTD source windows | 2/2 exact values and dates, mismatched filing period rejected | Apple FY2024 Q3, accession `0000320193-24-000081`. The quarter was $85.777B and YTD was $296.105B.                                                                                              |
-| 2026-12-15 | 9     | PostgreSQL backup and fresh restore    | 128 MB, checksum and catalog counts matched, 92.96 s total    | 335 filings, 4 amendments, 138,787 facts, 4,241 sections and 39,954 chunks. Health, section and calculation requests passed on the restored database.                                           |
-| 2026-12-15 | 9     | Risk-factor source offsets             | 389/389 exact emitted spans                                   | FY2024 to FY2025 for Apple and NVIDIA. Apple returned 66 changed, 10 added and 18 removed passages. NVIDIA returned 82 changed, 43 added and 22 removed passages.                               |
-| 2026-12-15 | 9     | Risk-factor alignment spot check       | 9 clear matches, 1 partial match                              | Five evenly spaced changed pairs per issuer. One NVIDIA supply passage was split across multiple lines. This is a local development review of matched pairs.                                    |
-| 2026-12-15 | 9     | Concurrent ask load smoke              | 60/60 verified, p50 0.532 s, p95 0.737 s                      | Three batches of 20 after one warmup. In-process ASGI HTTP, real PostgreSQL and BGE, scripted synthesis for one NVIDIA question. Paid model latency and network overhead were outside this run. |
+| Date       | Phase | Check                                                     | Result                                                        | Scope                                                                                                                                                                                                                                                  |
+| ---------- | ----- | --------------------------------------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 2026-12-15 | 7     | Exact quarterly and YTD source windows                    | 2/2 exact values and dates, mismatched filing period rejected | Apple FY2024 Q3, accession `0000320193-24-000081`. The quarter was $85.777B and YTD was $296.105B.                                                                                                                                                     |
+| 2026-12-15 | 9     | PostgreSQL backup and fresh restore                       | 128 MB, checksum and catalog counts matched, 92.96 s total    | 335 filings, 4 amendments, 138,787 facts, 4,241 sections and 39,954 chunks. Health, section and calculation requests passed on the restored database.                                                                                                  |
+| 2026-12-15 | 9     | Risk-factor source offsets                                | 389/389 exact emitted spans                                   | FY2024 to FY2025 for Apple and NVIDIA. Apple returned 66 changed, 10 added and 18 removed passages. NVIDIA returned 82 changed, 43 added and 22 removed passages.                                                                                      |
+| 2026-12-15 | 9     | Risk-factor alignment spot check                          | 9 clear matches, 1 partial match                              | Five evenly spaced changed pairs per issuer. One NVIDIA supply passage was split across multiple lines. This is a local development review of matched pairs.                                                                                           |
+| 2026-12-15 | 9     | Concurrent ask load smoke                                 | 60/60 verified, p50 0.532 s, p95 0.737 s                      | Three batches of 20 after one warmup. In-process ASGI HTTP, real PostgreSQL and BGE, scripted synthesis for one NVIDIA question. Paid model latency and network overhead were outside this run.                                                        |
+| 2026-12-15 | 5, 7  | Annual change routing and provenance                      | 3/3 JSON responses, 1/1 SSE response                          | Apple FY2023–24 revenue changed by $7.750B, Microsoft by $33.207B and NVIDIA FY2024–26 by $155.016B. All carry both exact filings and ledger facts. The repeated NVIDIA request used SSE.                                                              |
+| 2026-12-15 | 9     | Concurrent ask load after serializing embedding inference | 60/60 verified, p50 0.262 s, p95 0.466 s                      | Three batches of 20 on the same in-process scripted-synthesis load smoke.                                                                                                                                                                              |
+| 2026-12-15 | 10    | Fresh local checkout and empty schema setup               | 28 s                                                          | Existing dependency caches and local pgvector service. Fresh checkout, environment installation, all migrations against an empty database, health checks and optimized web build. Corpus backfill and cold dependency downloads were outside this run. |
+
+## Current local validation, 2026-12-15
+
+- `make gate` passed lint, strict type checking and 458 tests with 92.67% coverage.
+- Nine live-corpus tests passed. The web passed ten unit tests, three mocked
+  Playwright scenarios, lint, type checking and a production build.
+- The final annual corpus rerun matched 8/8 ledger values, found 8/8 exact
+  figures with their accessions in the first eight chunks, accepted all eight
+  valid claims and rejected 48/48 corruptions. Retrieval p50 was 0.04 s
+  and p95 was 4.89 s, including cold startup.
 
 ## Gate reports
 

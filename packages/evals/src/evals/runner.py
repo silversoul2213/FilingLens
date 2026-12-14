@@ -257,14 +257,12 @@ def _score_lines(run: EvalRun, items: Sequence[GoldenItem]) -> list[str]:
         citations = {
             (source.accession, source.section_key) for source in outcome.citations
         }
-        if item.accession is not None:
-            recall_total += 1
-            recall_hits += int(
-                not outcome.abstained
-                and any(accession == item.accession for accession, _ in citations)
-            )
+        expected = item.expected_accessions()
+        recall_total += len(expected)
+        if not outcome.abstained:
+            recall_hits += len({accession for accession, _ in citations} & expected)
         citation_total += len(citations)
-        citation_hits += sum(accession == item.accession for accession, _ in citations)
+        citation_hits += sum(accession in expected for accession, _ in citations)
 
     return [
         f"numeric exactness={numeric_hits}/{numeric_total}",

@@ -57,6 +57,10 @@ def load_golden(path: Path) -> tuple[GoldenItem, ...]:
 
 def dump_golden(items: Iterable[GoldenItem]) -> str:
     """Serialize items to JSONL, one object per line in schema field order."""
-    return "".join(
-        json.dumps(item.model_dump(), ensure_ascii=False) + "\n" for item in items
-    )
+    lines = []
+    for item in items:
+        data = item.model_dump()
+        if "compare_accession" not in item.model_fields_set:
+            data.pop("compare_accession")
+        lines.append(json.dumps(data, ensure_ascii=False) + "\n")
+    return "".join(lines)

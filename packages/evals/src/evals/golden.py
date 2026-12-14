@@ -85,7 +85,7 @@ def _parse_finite_decimal(value: str) -> Decimal:
 
 
 class GoldenItem(BaseModel):
-    """One golden question. All 15 fields are required keys in the JSONL."""
+    """One golden question with an optional second filing for a comparison."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -104,6 +104,7 @@ class GoldenItem(BaseModel):
     source_note: str | None
     unanswerable_reason: UnanswerableReason | None
     author_hint: str | None
+    compare_accession: str | None = None
 
     @field_validator("id")
     @classmethod
@@ -140,7 +141,7 @@ class GoldenItem(BaseModel):
             _reject_placeholder(v)
         return v
 
-    @field_validator("accession")
+    @field_validator("accession", "compare_accession")
     @classmethod
     def _accession_format(cls, v: str | None) -> str | None:
         if v is None:
@@ -160,6 +161,13 @@ class GoldenItem(BaseModel):
 
     @model_validator(mode="after")
     def _answer_type_rules(self) -> "GoldenItem":
+        if self.compare_accession is not None:
+            if self.answer_type != "comparative":
+                raise ValueError(
+                    "compare_accession is only allowed on comparative items"
+                )
+            if self.compare_accession == self.accession:
+                raise ValueError("compare_accession must identify a different filing")
         if self.answer_type == "unanswerable":
             filled = [
                 name
@@ -198,6 +206,14 @@ class GoldenItem(BaseModel):
         elif self.compare_fiscal_year is not None:
             raise ValueError("numeric item must not set compare_fiscal_year")
         return self
+
+    def expected_accessions(self) -> frozenset[str]:
+        """Distinct filings required by the human-authored reference."""
+        return frozenset(
+            accession
+            for accession in (self.accession, self.compare_accession)
+            if accession is not None
+        )
 
     def expected_decimal(self) -> Decimal:
         """The gold value as ``Decimal`` (answerable items only)."""
@@ -238,9 +254,10 @@ def verify_accessions_in_corpus(
     tests never touch Postgres. Unanswerable items cite nothing and are exempt.
     """
     errors = [
-        f"{item.id}: accession {item.accession} is not a filing in the corpus"
+        f"{item.id}: accession {accession} is not a filing in the corpus"
         for item in items
-        if item.accession is not None and item.accession not in corpus_accessions
+        for accession in sorted(item.expected_accessions())
+        if accession not in corpus_accessions
     ]
     if errors:
         raise GoldenValidationError(errors)

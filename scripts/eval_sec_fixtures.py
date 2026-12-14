@@ -231,29 +231,33 @@ def write_dataset(output: Path) -> None:
         )
         for index, case in enumerate(_CASES, 1)
     ]
-    for question, ticker, fiscal_year, reason in (
+    for question, ticker, fiscal_year, fiscal_period, reason in (
         (
             "What was Tesla's consolidated revenue in fiscal 2024?",
             "TSLA",
             2024,
+            "FY",
             "company_not_in_corpus",
         ),
         (
             "How much was Microsoft's annual revenue in FY1998?",
             "MSFT",
             1998,
+            "FY",
             "fiscal_year_not_in_corpus",
         ),
         (
-            "Apple total revenue for the third quarter of FY2024?",
+            "Apple total revenue for the third quarter of FY2010?",
             "AAPL",
-            2024,
-            "period_granularity_not_in_corpus",
+            2010,
+            "Q3",
+            "fiscal_year_not_in_corpus",
         ),
         (
             "How many Data Center GPUs did NVIDIA sell in FY2026?",
             "NVDA",
             2026,
+            "FY",
             "metric_not_disclosed",
         ),
     ):
@@ -266,9 +270,7 @@ def write_dataset(output: Path) -> None:
                     "company": ticker,
                     "fiscal_year": fiscal_year,
                     "compare_fiscal_year": None,
-                    "fiscal_period": "Q3"
-                    if reason == "period_granularity_not_in_corpus"
-                    else "FY",
+                    "fiscal_period": fiscal_period,
                     "metric": "unit_sales"
                     if reason == "metric_not_disclosed"
                     else "revenue",

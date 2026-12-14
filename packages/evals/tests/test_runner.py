@@ -385,3 +385,40 @@ async def test_report_rejects_duplicate_results() -> None:
 
     with pytest.raises(ReplayError, match="duplicate"):
         render_report(duplicate, items)
+
+
+@pytest.mark.parametrize(
+    ("include_base", "expected_recall"), [(False, "1/2"), (True, "2/2")]
+)
+async def test_comparative_recall_counts_distinct_reference_filings(
+    include_base: bool, expected_recall: str
+) -> None:
+    base_accession = "0000000001-25-000001"
+    item = GoldenItem.model_validate(
+        {**make_items()[1].model_dump(), "compare_accession": base_accession}
+    )
+    outcomes = make_outcomes()
+    if include_base:
+        outcome = outcomes[item.question]
+        assert item.accession is not None
+        outcomes[item.question] = AskOutcome(
+            abstained=False,
+            answer_text="-$987,654,321",
+            citations=(
+                *outcome.citations,
+                Citation(accession=base_accession, section_key="item_8"),
+                Citation(accession=item.accession, section_key="item_8"),
+            ),
+        )
+    run = await run_golden(
+        (item,),
+        FakeAnswerer(outcomes),
+        mode="replay",
+        git_sha="fixture",
+        model_ids=(),
+        prompt_hashes=(),
+    )
+
+    assert f"filing citation recall={expected_recall}" in render_report(run, (item,))
+    if include_base:
+        assert "filing citation precision=3/3" in render_report(run, (item,))

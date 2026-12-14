@@ -39,8 +39,11 @@ generates, or infers a gold number or citation.
    field is the _filing's_ fiscal year, not the value's — match on `end`, not `fy`.
 3. Paste `val` into `expected_value` (as a string), the entry's `accn` into
    `accession`, set `unit`, and note the JSON path + end date in `source_note`.
-4. Comparative items: read both years' values, compute the delta by hand
-   (anchor − earlier, signed), cite the later filing's `accn`.
+4. Comparative items use a signed delta (later minus earlier). Record the
+   later filing in `accession`. If the earlier value comes from a separate
+   original filing, record that source in the optional `compare_accession`
+   field. The scorer expects both accessions when both fields are filled.
+   Use the source note to identify the date and concept for each operand.
 5. Unanswerable items: leave `expected_value`/`unit`/`accession` as `null` — a filled
    value there is an error the validation harness rejects.
 

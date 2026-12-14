@@ -43,12 +43,12 @@ This status table is the honest core of the README. It maps directly to the sing
 | **2**  | Chunking, indexing, hybrid retrieval + reranker | 🟡 In progress | 60-query local benchmark. Hybrid recall@10 was 0.967 and warm p95 was 326 ms. Cross-encoder reranking is optional.                    |
 | **3**  | Golden QA dataset, eval harness, tracing        | 🟡 In progress | Draft questions and seeded record/replay with citation recall, latency and cost. Reference answers and tracing are pending.           |
 | **4**  | Fast path with the cited ask API                | 🟡 In progress | Cited JSON and SSE, stage timings and estimated token cost. Live answer scores remain pending.                                        |
-| **5**  | Router cascade                                  | ⚪ Planned     | Fine-tuned classifier deciding fast vs deep, with an expensive-by-default fail-safe.                                                  |
+| **5**  | Router cascade                                  | 🟡 In progress | Explicit annual delta questions route to a model-free calculation. The learned router and held-out evaluation remain pending.         |
 | **6**  | Frontend v1                                     | 🟡 In progress | Ask form, filters for 25 issuers, streamed results, citation excerpts, XBRL evidence and local question history.                      |
-| **7**  | Deep path: planner, agents, table engine        | 🟡 In progress | Typed annual, quarter and YTD calculations through the API and CLI. The natural-language planner and deep route remain pending.       |
+| **7**  | Deep path: planner, agents, table engine        | 🟡 In progress | Typed annual, quarter and YTD calculations. Annual change questions cite both filings in the ask flow.                                |
 | **8**  | Verifier, abstention, ablation study            | 🟡 In progress | The demo checks selected annual amounts with XBRL and checks qualitative answers against complete cited sentences.                    |
 | **9**  | Frontend v2 + LLMOps hardening                  | 🟡 In progress | Full-section citation highlighting, annual risk-factor comparison, and a tested PostgreSQL restore runbook.                           |
-| **10** | Ship: deploy, README, demo, writeup             | ⚪ Planned     | Deployed demo, actuals-only README, 3-minute demo, blog writeup.                                                                      |
+| **10** | Ship: deploy, README, demo, writeup             | 🟡 In progress | Fresh local checkout, migrations and build verified. Hosted release and walkthrough remain pending.                                   |
 
 ---
 
@@ -57,7 +57,25 @@ This status table is the honest core of the README. It maps directly to the sing
 The diagrams describe the full design. In the local demo, the ask API uses hybrid retrieval, cited
 synthesis, and deterministic verification. A separate `/calculate` request reads exact XBRL facts from PostgreSQL and returns a Decimal result with filing provenance for each operand.
 
-The shape is two pipelines meeting at one Postgres datastore:
+The local implementation follows these request paths:
+
+```mermaid
+flowchart LR
+    SEC[SEC EDGAR filings and XBRL] --> Build[Parse, chunk and embed]
+    Build --> PG[(PostgreSQL and pgvector)]
+    Web[Next.js workspace] --> Ask[FastAPI ask]
+    Web --> Risks[Source viewer and Item 1A comparison]
+    Ask --> Search[Scoped dense and lexical retrieval]
+    Search <--> PG
+    Search --> Answer[Cited synthesis and verification]
+    Search --> Delta[Annual comparison with verified operands]
+    Delta --> Calc[Decimal calculation engine]
+    Plan[Typed calculation API and CLI] --> Calc
+    Calc <--> PG
+    Risks <--> PG
+```
+
+The full design combines two pipelines at one Postgres datastore:
 
 - **Offline (build the knowledge base):** SEC EDGAR → parse sections + load XBRL facts → section-aware
   chunk + embed → indexes. Runs periodically, never on the request path.
@@ -400,6 +418,7 @@ full local corpus to score dense, FTS, hybrid and reranked retrieval on 60 label
 section queries. The answer API uses hybrid ranking by default. Set `ANSWER_RERANK_ENABLED=true`
 to add cross-encoder reranking over 20 candidates, configurable with
 `ANSWER_RERANK_CANDIDATE_K`.
+
 The [25-question draft](packages/evals/drafts/golden_draft.jsonl) is ready for the maintainer to
 fill from source XBRL using the [authoring guide](packages/evals/drafts/README.md).
 After authoring, validate the file and check its accessions against the corpus. Run a paid
@@ -430,6 +449,10 @@ See the [backup and restore runbook](docs/BACKUP_RESTORE.md) for recovering the
 local PostgreSQL corpus.
 
 ## Filing fact calculations
+
+In the ask workspace, choose **Apple revenue change** to compute the difference
+between FY2023 and FY2024. This route finds a matching amount and filing excerpt
+for each period before computing the delta. It uses zero model API calls.
 
 With the corpus loaded, submit a validated plan to `POST /calculate` or save
 the same JSON to `plan.json` and run
@@ -470,7 +493,7 @@ first. Ratio takes the denominator first. The calculation uses no model API call
   annual filing's XBRL fact and shows the raw value and tag alongside the answer.
 - Qualitative answers use complete number-free sentences found in the cited excerpt.
   The demo abstains when any proposed claim fails verification.
-- The cited `/ask` flow still needs quarterly numeric answers, natural-language calculations and paraphrase verification.
+- The cited `/ask` flow supports explicit annual changes. Quarterly numeric answers, broader analytical questions and paraphrase verification remain in the plan.
   The [implementation plan](IMPLEMENTATION_PLAN.md) covers formal phases, the router,
   analytical agents, tracing, ablation studies, and deployment.
 

@@ -291,3 +291,19 @@ class TestReviewHardening:
     def test_json_number_tolerance_rejected_must_be_string(self) -> None:
         with pytest.raises(ValidationError, match="tolerance"):
             GoldenItem.model_validate(numeric_item(tolerance=0))
+
+
+def test_comparative_accession_must_exist_in_the_corpus() -> None:
+    old = "0000000001-25-000001"
+    current = "0000000001-26-000002"
+    item = GoldenItem.model_validate(comparative_item(compare_accession=old))
+
+    verify_accessions_in_corpus((item,), {old, current})
+    with pytest.raises(GoldenValidationError, match=old):
+        verify_accessions_in_corpus((item,), {current})
+
+
+@pytest.mark.parametrize("bad", ["0000000001-26-000002", "0000000000-00-000000"])
+def test_comparative_accession_requires_a_distinct_real_filing(bad: str) -> None:
+    with pytest.raises(ValidationError):
+        GoldenItem.model_validate(comparative_item(compare_accession=bad))
