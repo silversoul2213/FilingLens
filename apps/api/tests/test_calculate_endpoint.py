@@ -8,6 +8,7 @@ import pytest
 from fastapi import FastAPI
 
 from agents.answer_types import FactEvidence
+from agents.table import FiscalPeriod
 from api.deps import get_fact_reader
 
 _BASE = {
@@ -20,10 +21,15 @@ _CURRENT = {**_BASE, "fiscal_year": 2024, "accession": "0000320193-24-000123"}
 
 
 class FactFixture:
-    async def annual_fact(
-        self, accession: str, ticker: str, fiscal_year: int, metric: str
+    async def reported_fact(
+        self,
+        accession: str,
+        ticker: str,
+        fiscal_year: int,
+        fiscal_period: FiscalPeriod,
+        metric: str,
     ) -> FactEvidence | None:
-        if ticker != "AAPL" or metric != "revenue":
+        if ticker != "AAPL" or fiscal_period != "FY" or metric != "revenue":
             return None
         entries = {
             (str(_BASE["accession"]), 2023): (383_285_000_000, date(2023, 9, 30)),
@@ -61,6 +67,8 @@ async def test_calculation_returns_decimal_and_operand_evidence(
         "inputs": [
             {
                 **source,
+                "fiscal_period": "FY",
+                "period_start": None,
                 "taxonomy": "us-gaap",
                 "tag": "RevenueFromContractWithCustomerExcludingAssessedTax",
                 "unit": "USD",

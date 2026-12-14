@@ -5,7 +5,7 @@ import pytest
 from pydantic import ValidationError
 
 from agents.answer_types import FactEvidence
-from agents.table import QueryPlan, TableError, execute_table
+from agents.table import FiscalPeriod, QueryPlan, TableError, execute_table
 
 _OLD = {
     "accession": "0000320193-23-000106",
@@ -32,9 +32,32 @@ class FactFixture:
             ),
         }
 
-    async def annual_fact(
-        self, accession: str, ticker: str, fiscal_year: int, metric: str
+    async def reported_fact(
+        self,
+        accession: str,
+        ticker: str,
+        fiscal_year: int,
+        fiscal_period: FiscalPeriod,
+        metric: str,
     ) -> FactEvidence | None:
+        if fiscal_period == "Q3":
+            return FactEvidence(
+                "us-gaap",
+                "Revenues",
+                "USD",
+                Decimal("70.5"),
+                date(2024, 6, 29),
+                date(2024, 3, 31),
+            )
+        if fiscal_period == "Q3_YTD":
+            return FactEvidence(
+                "us-gaap",
+                "Revenues",
+                "USD",
+                Decimal("180.6"),
+                date(2024, 6, 29),
+                date(2023, 10, 1),
+            )
         expected = _OLD if fiscal_year == 2023 else _NEW
         if (accession, ticker) != (expected["accession"], expected["ticker"]):
             return None
@@ -97,7 +120,7 @@ async def test_missing_accession_is_a_typed_failure() -> None:
         ("accession", "https://example.invalid"),
         ("ticker", "AAPL OR MSFT"),
         ("fiscal_year", 23),
-        ("fiscal_period", "Q1"),
+        ("fiscal_period", "Q4"),
     ],
 )
 def test_plan_rejects_unsupported_selectors(field: str, value: object) -> None:
@@ -121,4 +144,42 @@ def test_plan_rejects_invalid_operations_and_operand_combinations(
     operation: str, inputs: list[dict[str, object]]
 ) -> None:
     with pytest.raises(ValidationError):
+        QueryPlan.model_validate({"operation": operation, "inputs": inputs})
+
+
+async def test_quarter_and_ytd_use_distinct_reported_periods() -> None:
+    quarter = {**_NEW, "accession": "0000320193-24-000081", "fiscal_period": "Q3"}
+    year_to_date = {**quarter, "fiscal_period": "Q3_YTD"}
+    plan = QueryPlan.model_validate(
+        {"operation": "delta", "inputs": [quarter, year_to_date]}
+    )
+
+    result = await execute_table(plan, FactFixture())
+
+    assert result.value == Decimal("110.1")
+    assert [entry.fact.period_start for entry in result.inputs] == [
+        date(2024, 3, 31),
+        date(2023, 10, 1),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("operation", "inputs", "message"),
+    [
+        (
+            "sum",
+            [{**_NEW, "fiscal_period": "Q2_YTD"}, {**_NEW, "fiscal_period": "Q1"}],
+            "non-overlapping",
+        ),
+        (
+            "growth_pct",
+            [{**_OLD, "fiscal_period": "Q2"}, {**_NEW, "fiscal_period": "Q3"}],
+            "matching periods",
+        ),
+    ],
+)
+def test_plan_rejects_incompatible_periods(
+    operation: str, inputs: list[dict[str, object]], message: str
+) -> None:
+    with pytest.raises(ValidationError, match=message):
         QueryPlan.model_validate({"operation": operation, "inputs": inputs})

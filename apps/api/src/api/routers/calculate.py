@@ -1,4 +1,4 @@
-"""Deterministic annual calculations over SEC filing facts."""
+"""Deterministic calculations over SEC filing facts."""
 
 from datetime import date
 from decimal import Decimal
@@ -8,26 +8,27 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, field_serializer
 
 from agents.table import (
-    AnnualInput,
+    FactInput,
     Operation,
     QueryPlan,
     TableError,
+    TableFactReader,
     TableResult,
     execute_table,
 )
-from agents.verification import FactReader
 from api.deps import get_fact_reader
 from api.errors import CalculationUnavailableError, ErrorEnvelope
 
 router = APIRouter()
 
 
-class CalculationInput(AnnualInput):
+class CalculationInput(FactInput):
     taxonomy: str
     tag: str
     unit: str
     value: Decimal
     period_end: date
+    period_start: date | None
 
     @field_serializer("value", when_used="json")
     def _plain_decimal(self, value: Decimal) -> str:
@@ -56,6 +57,7 @@ class CalculationResponse(BaseModel):
                 CalculationInput(
                     ticker=entry.source.ticker,
                     fiscal_year=entry.source.fiscal_year,
+                    fiscal_period=entry.source.fiscal_period,
                     accession=entry.source.accession,
                     metric=entry.source.metric,
                     taxonomy=entry.fact.taxonomy,
@@ -63,6 +65,7 @@ class CalculationResponse(BaseModel):
                     unit=entry.fact.unit,
                     value=entry.fact.value,
                     period_end=entry.fact.period_end,
+                    period_start=entry.fact.period_start,
                 )
                 for entry in result.inputs
             ],
@@ -79,9 +82,9 @@ class CalculationResponse(BaseModel):
     },
 )
 async def calculate(
-    plan: QueryPlan, reader: Annotated[FactReader, Depends(get_fact_reader)]
+    plan: QueryPlan, reader: Annotated[TableFactReader, Depends(get_fact_reader)]
 ) -> CalculationResponse:
-    """Execute an annual fact calculation with exact accession provenance."""
+    """Execute a fiscal-period calculation with exact accession provenance."""
     try:
         result = await execute_table(plan, reader)
     except TableError as exc:

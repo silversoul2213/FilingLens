@@ -43,6 +43,7 @@ class FactEvidence:
     unit: str
     value: Decimal
     period_end: date
+    period_start: date | None = None
 
 
 @dataclass(frozen=True, slots=True)

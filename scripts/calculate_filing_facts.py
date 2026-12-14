@@ -1,4 +1,4 @@
-"""Execute a typed table plan against exact filing accessions in local Postgres."""
+"""Execute a typed fiscal-period plan against exact filing accessions in Postgres."""
 
 from __future__ import annotations
 

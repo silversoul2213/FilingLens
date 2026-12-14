@@ -69,7 +69,7 @@ export interface paths {
     put?: never;
     /**
      * Calculate
-     * @description Execute an annual fact calculation with exact accession provenance.
+     * @description Execute a fiscal-period calculation with exact accession provenance.
      */
     post: operations["calculate_calculate_post"];
     delete?: never;
@@ -99,26 +99,6 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
-    /** AnnualInput */
-    AnnualInput: {
-      /** Ticker */
-      ticker: string;
-      /** Fiscal Year */
-      fiscal_year: number;
-      /** Accession */
-      accession: string;
-      /**
-       * Metric
-       * @enum {string}
-       */
-      metric:
-        | "revenue"
-        | "net income"
-        | "operating income"
-        | "research and development expense"
-        | "total assets"
-        | "diluted earnings per share";
-    };
     /** AskFilters */
     AskFilters: {
       /** Ticker */
@@ -187,6 +167,12 @@ export interface components {
         | "research and development expense"
         | "total assets"
         | "diluted earnings per share";
+      /**
+       * Fiscal Period
+       * @default FY
+       * @enum {string}
+       */
+      fiscal_period: "FY" | "Q1" | "Q2" | "Q3" | "Q2_YTD" | "Q3_YTD";
       /** Taxonomy */
       taxonomy: string;
       /** Tag */
@@ -200,6 +186,8 @@ export interface components {
        * Format: date
        */
       period_end: string;
+      /** Period Start */
+      period_start: string | null;
     };
     /** CalculationResponse */
     CalculationResponse: {
@@ -264,6 +252,32 @@ export interface components {
     ErrorEnvelope: {
       error: components["schemas"]["ErrorBody"];
     };
+    /** FactInput */
+    FactInput: {
+      /** Ticker */
+      ticker: string;
+      /** Fiscal Year */
+      fiscal_year: number;
+      /** Accession */
+      accession: string;
+      /**
+       * Metric
+       * @enum {string}
+       */
+      metric:
+        | "revenue"
+        | "net income"
+        | "operating income"
+        | "research and development expense"
+        | "total assets"
+        | "diluted earnings per share";
+      /**
+       * Fiscal Period
+       * @default FY
+       * @enum {string}
+       */
+      fiscal_period: "FY" | "Q1" | "Q2" | "Q3" | "Q2_YTD" | "Q3_YTD";
+    };
     /** FactOut */
     FactOut: {
       /** Taxonomy */
@@ -309,7 +323,7 @@ export interface components {
        */
       operation: "value" | "sum" | "delta" | "growth_pct" | "ratio";
       /** Inputs */
-      inputs: components["schemas"]["AnnualInput"][];
+      inputs: components["schemas"]["FactInput"][];
     };
     /** SectionResponse */
     SectionResponse: {
