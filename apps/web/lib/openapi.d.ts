@@ -58,10 +58,50 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/calculate": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Calculate
+     * @description Execute an annual fact calculation with exact accession provenance.
+     */
+    post: operations["calculate_calculate_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
+    /** AnnualInput */
+    AnnualInput: {
+      /** Ticker */
+      ticker: string;
+      /** Fiscal Year */
+      fiscal_year: number;
+      /** Accession */
+      accession: string;
+      /**
+       * Metric
+       * @enum {string}
+       */
+      metric:
+        | "revenue"
+        | "net income"
+        | "operating income"
+        | "research and development expense"
+        | "total assets"
+        | "diluted earnings per share";
+    };
     /** AskFilters */
     AskFilters: {
       /** Ticker */
@@ -111,6 +151,53 @@ export interface components {
         | null;
       meta: components["schemas"]["AskMetaOut"];
     };
+    /** CalculationInput */
+    CalculationInput: {
+      /** Ticker */
+      ticker: string;
+      /** Fiscal Year */
+      fiscal_year: number;
+      /** Accession */
+      accession: string;
+      /**
+       * Metric
+       * @enum {string}
+       */
+      metric:
+        | "revenue"
+        | "net income"
+        | "operating income"
+        | "research and development expense"
+        | "total assets"
+        | "diluted earnings per share";
+      /** Taxonomy */
+      taxonomy: string;
+      /** Tag */
+      tag: string;
+      /** Unit */
+      unit: string;
+      /** Value */
+      value: string;
+      /**
+       * Period End
+       * Format: date
+       */
+      period_end: string;
+    };
+    /** CalculationResponse */
+    CalculationResponse: {
+      /**
+       * Operation
+       * @enum {string}
+       */
+      operation: "value" | "sum" | "delta" | "growth_pct" | "ratio";
+      /** Value */
+      value: string;
+      /** Unit */
+      unit: string;
+      /** Inputs */
+      inputs: components["schemas"]["CalculationInput"][];
+    };
     /** CitationOut */
     CitationOut: {
       /** Chunk Id */
@@ -147,6 +234,19 @@ export interface components {
       citation_indexes: number[];
       fact: components["schemas"]["FactOut"] | null;
     };
+    /** ErrorBody */
+    ErrorBody: {
+      /** Code */
+      code: string;
+      /** Message */
+      message: string;
+      /** Request Id */
+      request_id?: string | null;
+    };
+    /** ErrorEnvelope */
+    ErrorEnvelope: {
+      error: components["schemas"]["ErrorBody"];
+    };
     /** FactOut */
     FactOut: {
       /** Taxonomy */
@@ -180,6 +280,19 @@ export interface components {
        * @enum {string}
        */
       db: "up" | "down";
+    };
+    /**
+     * QueryPlan
+     * @description Delta, growth and ratio take the base first, followed by the current value.
+     */
+    QueryPlan: {
+      /**
+       * Operation
+       * @enum {string}
+       */
+      operation: "value" | "sum" | "delta" | "growth_pct" | "ratio";
+      /** Inputs */
+      inputs: components["schemas"]["AnnualInput"][];
     };
     /** ValidationError */
     ValidationError: {
@@ -276,6 +389,48 @@ export interface operations {
         };
         content: {
           "text/event-stream": string;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  calculate_calculate_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["QueryPlan"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CalculationResponse"];
+        };
+      };
+      /** @description The indexed facts cannot support this calculation. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorEnvelope"];
         };
       };
       /** @description Validation Error */

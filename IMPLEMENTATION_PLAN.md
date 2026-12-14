@@ -17,19 +17,26 @@ filings through hybrid retrieval, a cited answer, XBRL verification and a web so
 panel. The phase checklists below retain their original targets. Current measurements
 and sample sizes are in [the scoreboard](docs/METRICS.md).
 
-| Order | Work to execute | Evidence needed to close it |
-|---|---|---|
-| 1 · Ingestion (Phase 1) | Annual and quarterly backfills support the original 25 issuers. Section and fact samples pass locally. Complete independent verification. | Backfill three fiscal years across 25 issuers in under 60 min and repeat without duplicates. Check at least 50 labeled sections across 10 filings and 40 hand-checked XBRL values across at least two issuers. Meet the original 95% section and 98% fact targets. |
-| 2 · Retrieval and reference data (Phases 2–3) | Label 60–80 retrieval queries. Measure dense, lexical, fused and reranked results on the same labels and profile warm latency separately. In parallel, complete the 25 human-authored sprint answers, then expand to the full stratified dataset and seal the holdout. | Publish recall@10, MRR@10, nDCG@5 and warm p95 for each retrieval configuration. Validate the split, source citations and at least 20 unanswerables. Add the faithfulness judge, trace/cost recording and CI replay. |
-| 3 · Fast answers and web (Phases 4 and 6) | Record a live development run once model spend is approved. Add filter-scoped cache invalidation, cost metadata, source highlighting, local history and accessibility checks to the existing ask flow. | Report answer quality, abstention, cost and warm/cached latency. Exercise a cited answer through the browser and inspect its source span. |
-| 4 · Routing and calculations (Phases 5 and 7) | Build the heuristic router and deterministic Decimal table operations for deltas, growth and ratios. Wire the planner and retrieval steps into the deep route. Train the classifier after its human-reviewed training and test sets exist. | Check both source periods for every derived value. Run the 10 deep-path scenarios and report held-out router accuracy, macro-F1 and numeric misroutes. |
-| 5 · Verification (Phase 8) | Add prose entailment, bounded regeneration and a 40-answer perturbation set. Run the four combinations of router and verifier on the same development questions. | Publish catch rate, false-positive rate, faithfulness, numeric accuracy, cost and latency. Run the sealed holdout for the first time at the Phase 8 gate. |
-| 6 · Operations and release (Phases 9–10) | Finish the risk-factor diff, source viewer and run inspector. Add budgets, rate limits, load tests, backup/restore and nightly regression checks. Then deploy the demo, verify a fresh setup and record the walkthrough. | Verify five scripted queries on the hosted stack, five green nightlies, the 20-user load check, and the 15-minute fresh-machine setup. Publish measured results and release tags. |
+| Order                                         | Work to execute                                                                                                                                                                                                                                                                    | Evidence needed to close it                                                                                                                                                                                                                                        |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1 · Ingestion (Phase 1)                       | Annual and quarterly backfills support the original 25 issuers. Section and fact samples pass locally. Complete independent verification.                                                                                                                                          | Backfill three fiscal years across 25 issuers in under 60 min and repeat without duplicates. Check at least 50 labeled sections across 10 filings and 40 hand-checked XBRL values across at least two issuers. Meet the original 95% section and 98% fact targets. |
+| 2 · Retrieval and reference data (Phases 2–3) | The 60-query development benchmark measures dense, lexical, fused and reranked retrieval. Improve reranker lift and latency. Complete the 25 human-authored sprint answers, then expand the stratified dataset and seal the holdout.                                               | Publish recall@10, MRR@10, nDCG@5 and warm p95 for each retrieval configuration. Validate the split, source citations and at least 20 unanswerables. Add the faithfulness judge, trace/cost recording and CI replay.                                               |
+| 3 · Fast answers and web (Phases 4 and 6)     | The ask flow returns estimated model cost and saves local question history. Record a live development run after model spend approval. Add filter-scoped caching, source highlighting and accessibility checks.                                                                     | Report answer quality, abstention, cost and warm/cached latency. Exercise a cited answer through the browser and inspect its source span.                                                                                                                          |
+| 4 · Routing and calculations (Phases 5 and 7) | The typed annual calculation API and CLI compute values, sums, deltas, growth and ratios with SEC provenance. Build the heuristic router and wire the planner and retrieval steps into the deep route. Train the classifier after its human-reviewed training and test sets exist. | Check both source periods for every derived value. Run the 10 deep-path scenarios and report held-out router accuracy, macro-F1 and numeric misroutes.                                                                                                             |
+| 5 · Verification (Phase 8)                    | Add prose entailment, bounded regeneration and a 40-answer perturbation set. Run the four combinations of router and verifier on the same development questions.                                                                                                                   | Publish catch rate, false-positive rate, faithfulness, numeric accuracy, cost and latency. Run the sealed holdout for the first time at the Phase 8 gate.                                                                                                          |
+| 6 · Operations and release (Phases 9–10)      | Finish the risk-factor diff, source viewer and run inspector. Add budgets, rate limits, load tests, backup/restore and nightly regression checks. Then deploy the demo, verify a fresh setup and record the walkthrough.                                                           | Verify five scripted queries on the hosted stack, five green nightlies, the 20-user load check, and the 15-minute fresh-machine setup. Publish measured results and release tags.                                                                                  |
 
 Phase 1 scored 60/60 on the labeled section sample and 47/47 on the
 transcribed XBRL sample. Run `make eval-ingestion` to reproduce both results.
 The formal gate still requires independent QA and code review. Quarterly
 numeric answers still need a period-aware request and verifier.
+
+Phase 2 measured hybrid recall@10 of 0.95 and warm p95 of 228 ms. Reranking
+20 candidates lowered nDCG@5 from 0.7925 to 0.7644 and raised warm p95 to
+2.28 s. Phase 3 includes seeded record and replay subsets with latency,
+cost and citation recall. Phase 7 can execute exact-accession annual
+calculations through `POST /calculate`. The comparative `/ask` route
+still needs a planner and source resolution for each operand.
 
 ---
 
@@ -64,7 +71,7 @@ Rules that make TDD real rather than theater:
   fail, then restore.
 - Tests assert **behavior at a boundary** (function contract, API contract, metric
   value), not implementation details (internal call order, private attributes).
-- Every bug found later gets a regression test *before* the fix.
+- Every bug found later gets a regression test _before_ the fix.
 - Deleting/skipping/xfail-ing a test or lowering a threshold requires an explicit
   human decision recorded in `docs/METRICS.md` → Threshold & test changelog.
 
@@ -114,30 +121,30 @@ same worktree.
 
 ## 2. North-star metrics
 
-Initial targets. Baselines are measured in Phase 3–4; targets may be *ratcheted up*
-freely and *lowered* only via the changelog process. Actuals live in `docs/METRICS.md`.
+Initial targets. Baselines are measured in Phase 3–4; targets may be _ratcheted up_
+freely and _lowered_ only via the changelog process. Actuals live in `docs/METRICS.md`.
 
-| Area | Metric | Target |
-|---|---|---|
-| Ingestion | Section extraction accuracy (labeled fixture set) | ≥ 95% |
-| Ingestion | XBRL fact exact-match vs hand-checked values | ≥ 98% |
-| Retrieval | recall@10, hybrid (retrieval golden set) | ≥ 0.85 |
-| Retrieval | Reranker nDCG@5 lift over fused order | ≥ +10% |
-| Retrieval | P95 retrieve+rerank latency (warm) | < 500 ms |
-| Router | Held-out accuracy / macro-F1 | ≥ 0.90 / ≥ 0.85 |
-| Router | Numeric queries misrouted to fast path | ≤ 5% |
-| Cascade | Queries resolved without a frontier model | ≥ 60% |
-| Answers | Numeric exactness, numeric slice (deep path) | ≥ 0.95 |
-| Answers | Faithfulness post-verifier (dev suite) | ≥ 0.92 |
-| Answers | Citation precision | ≥ 0.90 |
-| Answers | Correct abstention on unanswerable set | ≥ 0.85 |
-| Verifier | Catch rate on perturbation (injected-error) set | ≥ 0.90 |
-| Verifier | False-positive rate on known-good answers | ≤ 0.10 |
-| Cost | Blended cost reduction vs all-frontier baseline (ablation) | ≥ 70% |
-| Latency | Fast path P95 / deep path P95 | ≤ 3 s / ≤ 20 s |
-| Eng | Coverage: backend core packages / web components | ≥ 85% / ≥ 80% |
-| Eng | mypy --strict, tsc, ruff, eslint | 0 errors |
-| Eng | PR CI wall time / `make test-fast` | ≤ 10 min / ≤ 60 s |
+| Area      | Metric                                                     | Target            |
+| --------- | ---------------------------------------------------------- | ----------------- |
+| Ingestion | Section extraction accuracy (labeled fixture set)          | ≥ 95%             |
+| Ingestion | XBRL fact exact-match vs hand-checked values               | ≥ 98%             |
+| Retrieval | recall@10, hybrid (retrieval golden set)                   | ≥ 0.85            |
+| Retrieval | Reranker nDCG@5 lift over fused order                      | ≥ +10%            |
+| Retrieval | P95 retrieve+rerank latency (warm)                         | < 500 ms          |
+| Router    | Held-out accuracy / macro-F1                               | ≥ 0.90 / ≥ 0.85   |
+| Router    | Numeric queries misrouted to fast path                     | ≤ 5%              |
+| Cascade   | Queries resolved without a frontier model                  | ≥ 60%             |
+| Answers   | Numeric exactness, numeric slice (deep path)               | ≥ 0.95            |
+| Answers   | Faithfulness post-verifier (dev suite)                     | ≥ 0.92            |
+| Answers   | Citation precision                                         | ≥ 0.90            |
+| Answers   | Correct abstention on unanswerable set                     | ≥ 0.85            |
+| Verifier  | Catch rate on perturbation (injected-error) set            | ≥ 0.90            |
+| Verifier  | False-positive rate on known-good answers                  | ≤ 0.10            |
+| Cost      | Blended cost reduction vs all-frontier baseline (ablation) | ≥ 70%             |
+| Latency   | Fast path P95 / deep path P95                              | ≤ 3 s / ≤ 20 s    |
+| Eng       | Coverage: backend core packages / web components           | ≥ 85% / ≥ 80%     |
+| Eng       | mypy --strict, tsc, ruff, eslint                           | 0 errors          |
+| Eng       | PR CI wall time / `make test-fast`                         | ≤ 10 min / ≤ 60 s |
 
 ---
 
@@ -154,7 +161,7 @@ traced; eval harness + golden dataset gate every phase.
 Key design stances (defend these in interviews): small specialized models where they
 suffice; the LLM narrates but never computes; verification is a separate adversarial
 step; a query DSL executed by pandas instead of LLM-generated code; evals exist
-*before* the features they measure.
+_before_ the features they measure.
 
 ---
 
@@ -175,15 +182,15 @@ filinglens/
     └── evals/      # metrics/, runner CLI, golden/ (FROZEN), holdout/ (SEALED), perturbation/
 ```
 
-| Choice | Why |
-|---|---|
-| uv workspace + pnpm workspace, one repo | single clone, shared CI, matches team monorepos |
+| Choice                                     | Why                                              |
+| ------------------------------------------ | ------------------------------------------------ |
+| uv workspace + pnpm workspace, one repo    | single clone, shared CI, matches team monorepos  |
 | Postgres for vectors + FTS + facts + cache | one datastore; hybrid search without extra infra |
-| Plain Python agent loop, no LangChain | typed, debuggable, interview-defensible |
-| Query DSL → pandas, never code-gen | deterministic, unit-testable, no exec risk |
-| respx / recorded cassettes for LLM+HTTP | offline deterministic tests, $0 CI |
-| Langfuse (self-host compose profile) | traces, cost, prompt versions — free |
-| MiniCheck (flan-t5-large) for NLI | purpose-built claim checker, runs on CPU |
+| Plain Python agent loop, no LangChain      | typed, debuggable, interview-defensible          |
+| Query DSL → pandas, never code-gen         | deterministic, unit-testable, no exec risk       |
+| respx / recorded cassettes for LLM+HTTP    | offline deterministic tests, $0 CI               |
+| Langfuse (self-host compose profile)       | traces, cost, prompt versions — free             |
+| MiniCheck (flan-t5-large) for NLI          | purpose-built claim checker, runs on CPU         |
 
 ---
 
@@ -218,6 +225,7 @@ Estimated calendar assumes ~15 focused hrs/week. Check tasks off as `[x]`.
 request flows web → API → DB.
 
 **Build**
+
 - [x] uv workspace (apps/api + packages/*), pnpm workspace (apps/web), Makefile with
       every target promised in CLAUDE.md (stubs allowed for eval targets).
 - [x] docker-compose: `pgvector/pgvector:pg16`, optional `langfuse` profile; volumes;
@@ -233,6 +241,7 @@ request flows web → API → DB.
 - [x] `docs/METRICS.md` scoreboard initialized; `.claude/` kit committed.
 
 **Tests first**
+
 - [x] `test_health_endpoint_reports_db_status` (httpx AsyncClient, DB up and down).
 - [x] `test_settings_fail_fast_on_missing_required_env`.
 - [x] Web: health badge component test (MSW ok/error states).
@@ -253,8 +262,9 @@ test` works; gatekeeper + code-reviewer PASS.
 fetch 10-K/10-Q filings, extract clean sections, and load normalized XBRL facts.
 
 **Build**
+
 - [x] `EdgarClient`: httpx, token-bucket ≤ 10 req/s, `User-Agent: FilingLens/<ver>
-      (<your email>)`, retries with backoff + jitter, on-disk raw cache keyed by URL.
+    (<your email>)`, retries with backoff + jitter, on-disk raw cache keyed by URL.
 - [x] Universe config (tickers ↔ CIKs) + submissions-API filing discovery
       (10-K, 10-Q, ignore amendments in v1 but record them).
 - [x] `SectionParser`: primary-doc HTML → canonical sections (Item 1, 1A, 2, 3, 7,
@@ -269,6 +279,7 @@ fetch 10-K/10-Q filings, extract clean sections, and load normalized XBRL facts.
       idempotent upserts; `backfill` CLI with progress + structured logs.
 
 **Tests first**
+
 - [x] Commit 5 real fixture filings (mix of eras/formats — EDGAR data is public
       domain) + hand-labeled expected sections as JSON expectation files.
 - [x] `test_rate_limiter_never_exceeds_10_rps` (property test, fake clock).
@@ -296,6 +307,7 @@ units — never assume thousands/millions scaling. Respect sec.gov fair-access r
 **Objective:** given a query, return the right chunks — measured, not vibes.
 
 **Build**
+
 - [ ] Section-aware chunker: ~800-token targets, 100 overlap, sentence-boundary
       splits, metadata (ticker, cik, form, fiscal_year, section, char span).
 - [ ] `Embedder` protocol + sentence-transformers impl (bge-m3, or bge-small-en-v1.5
@@ -312,6 +324,7 @@ units — never assume thousands/millions scaling. Respect sec.gov fair-access r
       asserted; baselines (dense-only, FTS-only) recorded once in METRICS.md.
 
 **Tests first**
+
 - [ ] Chunker property tests: max token bound; offsets reconstruct source; no
       mid-word splits; metadata present.
 - [ ] Deterministic `FakeEmbedder` (seeded hash → vector) for all unit tests.
@@ -337,6 +350,7 @@ weights cached outside git; HNSW build params documented.
 This phase is the portfolio crown jewel — do not rush it.
 
 **Build**
+
 - [ ] Golden schema (pydantic): id, question, type ∈ {lookup, numeric, multi_filing,
       comparative, unanswerable}, gold_answer, gold_numeric {value, unit, scale,
       tolerance_pct}, gold_citations [{accession, section}], difficulty, author note.
@@ -354,6 +368,7 @@ This phase is the portfolio crown jewel — do not rush it.
       `nightly-eval.yml` full dev suite, fails on > 3-point regression.
 
 **Tests first**
+
 - [ ] Known-answer tests for every metric branch: "$1.2B" vs 1_200_000_000 (scale)
       → match; tolerance edges; citation partial overlap; NLI premise/hypothesis
       direction (a deliberately contradicted claim must score unfaithful).
@@ -378,6 +393,7 @@ workout, not "when inspired". Do not generate golden answers with any LLM pipeli
 **Objective:** a cited answer over HTTP, contract-first, measured against Phase 3.
 
 **Build**
+
 - [ ] Contract first: OpenAPI for `POST /ask` {question, filters?} → SSE stream of
       {token} events + terminal {citations[], meta{path, model, cost_usd,
       latency_ms, cached}}; error and abstain response shapes.
@@ -392,6 +408,7 @@ workout, not "when inspired". Do not generate golden answers with any LLM pipeli
 - [ ] `make api-types` → openapi-typescript output consumed later by web.
 
 **Tests first**
+
 - [ ] Contract tests generated/handwritten from the OpenAPI schema (shapes, SSE
       framing, error cases).
 - [ ] `AnswerService` units with FakeRetriever + recorded LLM cassettes: happy path,
@@ -416,6 +433,7 @@ log prompts hashes, not full user text, at info level.
 **Objective:** a small classifier decides fast vs deep, with a fail-safe default.
 
 **Build**
+
 - [ ] Query taxonomy + labeling guideline doc (with 3 examples per class).
 - [ ] v0 heuristic router (rules/regex) to unblock end-to-end wiring.
 - [ ] Labeled set: 400–500 queries — rephrasings of dev questions + LLM-generated
@@ -424,10 +442,11 @@ log prompts hashes, not full user text, at info level.
 - [ ] Fine-tune DistilBERT/ModernBERT-base classifier; training script (seeded,
       config-driven) + model registry dir with version + metrics card.
 - [ ] `Router` protocol impl with confidence threshold; below threshold or any
-      `numeric` signal → deep path (fail-safe direction is *expensive*, not wrong).
+      `numeric` signal → deep path (fail-safe direction is _expensive_, not wrong).
 - [ ] Wire into `/ask`; `meta.path` + router confidence in traces.
 
 **Tests first**
+
 - [ ] Heuristic router unit tests (goldens per class).
 - [ ] Training smoke test: 2 epochs on 32 examples, deterministic, saves artifact.
 - [ ] Held-out accuracy/F1 asserted in an integration-marked test.
@@ -442,7 +461,7 @@ check between router training set and answer golden set).
 ≤ 5% · fast-path share ≥ 60% on a 100-query realistic replay log · router latency
 ≤ 30 ms CPU.
 
-**Watch out:** class imbalance (weight or augment); the misroute *direction* matters
+**Watch out:** class imbalance (weight or augment); the misroute _direction_ matters
 more than accuracy — tune the threshold on the cheap-mistake side.
 
 ---
@@ -452,6 +471,7 @@ more than accuracy — tune the threshold on the cheap-mistake side.
 **Objective:** a clean, tested UI: ask → streamed cited answer → inspect sources.
 
 **Build**
+
 - [ ] Ask page: input with example prompts, streamed answer rendering, citation
       chips inline, source panel (section text, cited span highlighted), meta badge
       (path · model · latency · cost · cached), abstention state design, local
@@ -462,6 +482,7 @@ more than accuracy — tune the threshold on the cheap-mistake side.
 - [ ] Error/loading/empty states; keyboard navigation for citations; axe pass.
 
 **Tests first**
+
 - [ ] Component tests: stream renderer (token batching), citation chip → panel,
       meta badge permutations, abstention view.
 - [ ] MSW integration tests for all contract states.
@@ -486,22 +507,24 @@ the Next proxy needs flush handling; don't over-design — v2 adds the fancy vie
 provenance. The LLM narrates; the table engine computes.
 
 **Build**
+
 - [ ] Minimal typed agent loop in `packages/agents`: step records, tool registry,
       max-steps, structured outputs via Pydantic with parse-retry (n=2). No
       framework.
 - [ ] Planner (Sonnet): question → `Plan{subqueries[], needs_tables, entities[],
-      periods[]}` with schema-validated output.
+    periods[]}` with schema-validated output.
 - [ ] RetrievalAgent: per-subquery hybrid+rerank, cross-subquery dedupe, source pack
       assembly.
 - [ ] **TableAgent**: NL → `QueryPlan` DSL (pydantic: metric tags with synonym map →
       XBRL tags, tickers, fiscal periods, op ∈ {value, sum, delta, growth_pct,
       ratio}) → validator → pandas executor over `facts` → `Result{value: Decimal,
-      unit, period, provenance{accession, tag}}`. No generated code, ever.
+    unit, period, provenance{accession, tag}}`. No generated code, ever.
 - [ ] Synthesizer (Sonnet): compose answer using ONLY TableAgent results (verbatim
       numbers) + quoted chunks; citation markers; declares which claims are numeric.
 - [ ] Wire deep path into `/ask`; step-level Langfuse spans.
 
 **Tests first**
+
 - [ ] Plan schema goldens: 12 questions → expected plan shape (recorded cassettes).
 - [ ] TableAgent executor pure-function tests on fixture facts: 15+ cases — single
       value, YoY growth, ratio, fiscal≠calendar company, missing period → typed
@@ -530,6 +553,7 @@ tested; cassette staleness — date them.
 numbers that prove the architecture (cost/quality ablations).
 
 **Build**
+
 - [ ] Claim splitter: sentence-level with numeric-span detection (value+unit parse).
 - [ ] Numeric re-derivation: each numeric claim must match a TableAgent Result in
       the provenance ledger within tolerance → else FAIL that claim.
@@ -545,6 +569,7 @@ numbers that prove the architecture (cost/quality ablations).
       quality/cost/latency matrix written to `docs/METRICS.md`.
 
 **Tests first**
+
 - [ ] Splitter units (numbers in text, ranges, percents, "$1.2 billion").
 - [ ] Matcher tolerance + scale-mismatch units.
 - [ ] Verifier over perturbation fixtures: catch/FPR asserted.
@@ -570,6 +595,7 @@ if targets miss, iterate on dev only and re-gate.
 unattended.
 
 **Build**
+
 - [ ] Risk-factor diff: backend endpoint aligning Item 1A paragraphs YoY (embedding
       similarity + Hungarian/greedy match) → added/removed/changed + one-line
       summaries; web side-by-side diff view.
@@ -582,6 +608,7 @@ unattended.
       backup/restore runbook; docker images build in CI.
 
 **Tests first**
+
 - [ ] Diff algorithm units on hand-made fixture pairs (golden diffs).
 - [ ] Diff endpoint contract tests; web diff view component + e2e flow.
 - [ ] Rate-limit and budget-cap middleware tests.
@@ -600,6 +627,7 @@ at 20 concurrent · nightly eval green 5 consecutive days by Phase 10 gate.
 **Objective:** deployed, documented, and presentable with real numbers.
 
 **Build**
+
 - [ ] Deploy: web → Vercel; API + small models → student-credit host (Azure/DO
       container, or API on host + models on Modal free tier); DB → Neon/hosted PG
       with pgvector; secrets via platform env; demo mode (query allowlist + daily
@@ -612,6 +640,7 @@ at 20 concurrent · nightly eval green 5 consecutive days by Phase 10 gate.
       with the ablation numbers.
 
 **Exit gate (project definition of done)**
+
 - [ ] Fresh machine: clone → `make setup && make dev && make test` in ≤ 15 min.
 - [ ] Deployed demo answers the 5 scripted queries live.
 - [ ] README metrics == METRICS.md actuals; failure-modes section exists and is real.
@@ -622,16 +651,16 @@ at 20 concurrent · nightly eval green 5 consecutive days by Phase 10 gate.
 
 ## 7. Risk register
 
-| Risk | Mitigation |
-|---|---|
-| EDGAR parsing rabbit hole | Timebox; 95% + logged failures is the target, not 100% |
-| Golden-set authoring fatigue | Scheduled evenings, 40 items/session, quality over count |
-| Models too slow on laptop | bge-small + flan-t5-large CPU; Modal free tier as relief valve |
-| API cost creep | Replay cassettes in CI; Haiku default; budget cap middleware; `make eval-full` is manual |
-| Router misroutes numeric → fast | Fail-safe threshold toward deep path; misroute metric gated ≤ 5% |
-| Overfitting to golden set | Sealed holdout, gate-only runs, auditor gap check |
-| Scope creep | Anything not in a phase goes to §8 backlog, not into the sprint |
-| Solo blind spots | Subagent gates + honest failure-modes doc + nightly regression alarm |
+| Risk                            | Mitigation                                                                               |
+| ------------------------------- | ---------------------------------------------------------------------------------------- |
+| EDGAR parsing rabbit hole       | Timebox; 95% + logged failures is the target, not 100%                                   |
+| Golden-set authoring fatigue    | Scheduled evenings, 40 items/session, quality over count                                 |
+| Models too slow on laptop       | bge-small + flan-t5-large CPU; Modal free tier as relief valve                           |
+| API cost creep                  | Replay cassettes in CI; Haiku default; budget cap middleware; `make eval-full` is manual |
+| Router misroutes numeric → fast | Fail-safe threshold toward deep path; misroute metric gated ≤ 5%                         |
+| Overfitting to golden set       | Sealed holdout, gate-only runs, auditor gap check                                        |
+| Scope creep                     | Anything not in a phase goes to §8 backlog, not into the sprint                          |
+| Solo blind spots                | Subagent gates + honest failure-modes doc + nightly regression alarm                     |
 
 ## 8. Backlog (post-v1, explicitly out of scope)
 

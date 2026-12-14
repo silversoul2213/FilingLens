@@ -36,6 +36,13 @@ class NotFoundError(AppError):
     http_status = 404
 
 
+class CalculationUnavailableError(AppError):
+    """The indexed facts cannot support the requested calculation."""
+
+    code = "calculation_unavailable"
+    http_status = 409
+
+
 class ModelUnavailableError(AppError):
     """The answer model is unconfigured/misconfigured — an operator must fix it."""
 

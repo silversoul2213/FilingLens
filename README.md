@@ -40,12 +40,12 @@ This status table is the honest core of the README. It maps directly to the sing
 | ------ | ----------------------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | **0**  | Foundations & walking skeleton                  | ✅ **Built**   | Gate passed 2026-07-08 (`phase-0-complete`). CI green on PR #1; qa-gatekeeper + code-reviewer PASS. One request flows web → API → DB. |
 | **1**  | EDGAR ingestion & parsing                       | 🟡 In progress | The 25-issuer corpus covers FY2023–FY2025. Section and fact samples meet their targets. Independent review is pending.                |
-| **2**  | Chunking, indexing, hybrid retrieval + reranker | 🟡 In progress | pgvector, FTS, BGE embeddings, RRF fusion, and cross-encoder reranking run against the local index.                                   |
-| **3**  | Golden QA dataset, eval harness, tracing        | 🟡 In progress | Draft questions, validation, recording, and replay scores. Gold answers and tracing are pending.                                      |
-| **4**  | Fast path with the cited ask API                | 🟡 In progress | JSON and SSE endpoints run a versioned answer prompt and return filing citations or abstention.                                       |
+| **2**  | Chunking, indexing, hybrid retrieval + reranker | 🟡 In progress | 60-query local benchmark. Hybrid recall@10 was 0.95 and warm p95 was 228 ms. Reranking missed its lift and latency targets.           |
+| **3**  | Golden QA dataset, eval harness, tracing        | 🟡 In progress | Draft questions and seeded record/replay with citation recall, latency and cost. Reference answers and tracing are pending.           |
+| **4**  | Fast path with the cited ask API                | 🟡 In progress | Cited JSON and SSE, stage timings and estimated token cost. Live answer scores remain pending.                                        |
 | **5**  | Router cascade                                  | ⚪ Planned     | Fine-tuned classifier deciding fast vs deep, with an expensive-by-default fail-safe.                                                  |
-| **6**  | Frontend v1                                     | 🟡 In progress | Ask form, filing filters, streamed result, citation excerpts, XBRL evidence, and abstention.                                          |
-| **7**  | Deep path: planner, agents, table engine        | ⚪ Planned     | Typed agent loop, planner, retrieval agent, deterministic **TableAgent** (DSL → pandas over facts), synthesizer.                      |
+| **6**  | Frontend v1                                     | 🟡 In progress | Ask form, filters for 25 issuers, streamed results, citation excerpts, XBRL evidence and local question history.                      |
+| **7**  | Deep path: planner, agents, table engine        | 🟡 In progress | Typed annual fact calculations through the API and CLI. The natural-language planner and deep route remain pending.                   |
 | **8**  | Verifier, abstention, ablation study            | 🟡 In progress | The demo checks selected annual amounts with XBRL and checks qualitative answers against complete cited sentences.                    |
 | **9**  | Frontend v2 + LLMOps hardening                  | ⚪ Planned     | Risk-factor YoY diff, per-claim verification badges, rate limiting + budget caps, nightly eval alarm.                                 |
 | **10** | Ship: deploy, README, demo, writeup             | ⚪ Planned     | Deployed demo, actuals-only README, 3-minute demo, blog writeup.                                                                      |
@@ -55,7 +55,7 @@ This status table is the honest core of the README. It maps directly to the sing
 ## Architecture
 
 The diagrams describe the full design. In the local demo, the ask API uses hybrid retrieval, cited
-synthesis, and deterministic verification. The phase table tracks progress on the wider design.
+synthesis, and deterministic verification. A separate `/calculate` request reads exact annual XBRL facts from PostgreSQL and returns a Decimal result with filing provenance for each operand.
 
 The shape is two pipelines meeting at one Postgres datastore:
 
@@ -390,10 +390,14 @@ to score the labeled section boundaries and source fact sample.
 See the [ingestion references](packages/ingestion/tests/fixtures/phase1/README.md).
 
 Run `make eval-corpus` against the seeded PostgreSQL database and cached retrieval
-models. It checks eight public SEC fixture cases across all five issuers, reports exact
+models. It checks eight public SEC fixture cases from the original five-issuer sprint, reports exact
 figure retrieval at rank eight, and checks whether the verifier accepts the known-correct
 claims. The fixture run uses no model API calls.
 
+Run `make eval-retrieval ARGS='--torch-threads 4 --rerank-k 20'` against the
+full local corpus to score dense, FTS, hybrid and reranked retrieval on 60 labeled
+section queries. The default answer reranking depth is 20. Set
+`ANSWER_RERANK_CANDIDATE_K` to change the number of candidates.
 The [25-question draft](packages/evals/drafts/golden_draft.jsonl) is ready for the maintainer to
 fill from source XBRL using the [authoring guide](packages/evals/drafts/README.md).
 After authoring, validate the file and check its accessions against the corpus. Run a paid
@@ -406,8 +410,41 @@ make eval       # scores the saved replay offline
 ```
 
 Scores are numeric exactness for USD and USD/share, filing citation precision by accession,
-and correct abstention on unanswerable items. Reports carry the model IDs, prompt hashes,
-and denominators. The [scoreboard](docs/METRICS.md) records measured results.
+citation recall, and correct abstention on unanswerable items. Reports carry the
+model IDs, prompt hashes and denominators. Recordings with token cost and latency
+also report mean cost and p95 latency. Pass `EVAL_ARGS='--subset 20 --seed 42'` to
+both Make commands for the same seeded sample. The [scoreboard](docs/METRICS.md) records measured results.
+
+## Annual fact calculations
+
+With the corpus loaded, submit a validated plan to `POST /calculate` or save
+the same JSON to `plan.json` and run
+`uv run python scripts/calculate_filing_facts.py plan.json`.
+
+```json
+{
+  "operation": "delta",
+  "inputs": [
+    {
+      "ticker": "AAPL",
+      "fiscal_year": 2023,
+      "accession": "0000320193-23-000106",
+      "metric": "revenue"
+    },
+    {
+      "ticker": "AAPL",
+      "fiscal_year": 2024,
+      "accession": "0000320193-24-000123",
+      "metric": "revenue"
+    }
+  ]
+}
+```
+
+The result is `"7750000000"` USD with the reported dates, metric values, SEC
+accessions and XBRL tags for both inputs. Operations include `value`, `sum`,
+`delta`, `growth_pct` and `ratio`. Delta and growth take the earlier value
+first. Ratio takes the denominator first. The calculation uses no model API call.
 
 ## Demo scope
 
@@ -416,7 +453,7 @@ and denominators. The [scoreboard](docs/METRICS.md) records measured results.
   annual filing's XBRL fact and shows the raw value and tag alongside the answer.
 - Qualitative answers use complete number-free sentences found in the cited excerpt.
   The demo abstains when any proposed claim fails verification.
-- Quarterly numeric answers, calculated comparisons, and paraphrase verification remain planned.
+- Quarterly numeric answers, natural-language calculated comparisons and paraphrase verification remain planned.
   The [implementation plan](IMPLEMENTATION_PLAN.md) covers formal phases, the router,
   analytical agents, tracing, ablation studies, and deployment.
 
