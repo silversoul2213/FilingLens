@@ -12,6 +12,8 @@ from datetime import date
 from decimal import Decimal
 from typing import Literal
 
+from common.retrieval_types import Chunk
+
 AbstainReason = Literal[
     "no_chunks", "insufficient_evidence", "no_supported_claims", "verification_failed"
 ]
@@ -32,6 +34,22 @@ class Citation:
     form_type: str
     fiscal_year: int
     cik: str | None = None
+
+    @classmethod
+    def from_chunk(cls, chunk: Chunk) -> Citation:
+        return cls(
+            chunk_id=chunk.chunk_id,
+            filing_accession=chunk.filing_accession,
+            section_key=chunk.section_key,
+            chunk_index=chunk.chunk_index,
+            char_start=chunk.char_start,
+            char_end=chunk.char_end,
+            quote=chunk.text,
+            ticker=chunk.ticker,
+            form_type=chunk.form_type,
+            fiscal_year=chunk.fiscal_year,
+            cik=chunk.cik,
+        )
 
 
 @dataclass(frozen=True, slots=True)

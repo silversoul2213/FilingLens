@@ -65,6 +65,34 @@ const AskMetaSchema = z.object({
     .nullish(),
 });
 
+const CalculationSchema = z.object({
+  operation: z.enum(["value", "sum", "delta", "growth_pct", "ratio"]),
+  value: z.string(),
+  unit: z.string(),
+  inputs: z.array(
+    z.object({
+      ticker: z.string(),
+      fiscal_year: z.number().int(),
+      accession: z.string(),
+      metric: z.enum([
+        "revenue",
+        "net income",
+        "operating income",
+        "research and development expense",
+        "total assets",
+        "diluted earnings per share",
+      ]),
+      fiscal_period: z.enum(["FY", "Q1", "Q2", "Q3", "Q2_YTD", "Q3_YTD"]),
+      taxonomy: z.string(),
+      tag: z.string(),
+      unit: z.string(),
+      value: z.string(),
+      period_start: z.iso.date().nullable(),
+      period_end: z.iso.date(),
+    }),
+  ),
+}) satisfies z.ZodType<components["schemas"]["CalculationResponse"]>;
+
 const AskOutcomeSchema = z
   .discriminatedUnion("status", [
     z.object({
@@ -81,6 +109,7 @@ const AskOutcomeSchema = z
         .min(1),
       citations: z.array(CitationSchema).min(1),
       abstain_reason: z.null(),
+      calculation: CalculationSchema.nullish(),
       meta: AskMetaSchema,
     }),
     z.object({

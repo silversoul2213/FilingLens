@@ -21,6 +21,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator
 
 from agents.answer_types import AbstainReason
+from api.calculations import CalculationResponse
 from api.deps import get_answer_service
 from api.errors import AppError, ErrorBody
 from api.services.ask import AnswerService, AskOutcome
@@ -113,6 +114,7 @@ class AskResponse(BaseModel):
     citations: list[CitationOut]
     abstain_reason: AbstainReason | None
     meta: AskMetaOut
+    calculation: CalculationResponse | None = None
 
 
 def _to_response(outcome: AskOutcome) -> AskResponse:
@@ -145,6 +147,11 @@ def _to_response(outcome: AskOutcome) -> AskResponse:
             for c in result.citations
         ],
         abstain_reason=result.abstain_reason,
+        calculation=(
+            CalculationResponse.from_result("delta", outcome.calculation)
+            if outcome.calculation is not None
+            else None
+        ),
         meta=AskMetaOut(
             model=outcome.meta.model,
             latency_ms=outcome.meta.latency_ms,

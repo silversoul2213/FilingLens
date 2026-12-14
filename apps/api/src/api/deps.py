@@ -22,7 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import Session, sessionmaker
 
 from agents.synthesizer import AnswerModel, AnthropicAnswerModel
-from agents.verification import ClaimVerifier, FactReader
+from agents.verification import ClaimVerifier
 from api.db import get_sessionmaker, get_sync_sessionmaker
 from api.errors import ModelUnavailableError
 from api.repos.facts import SqlFactReader
@@ -148,7 +148,7 @@ def get_fact_reader(
 def get_answer_service(
     retriever: Annotated[Retriever, Depends(get_retriever)],
     model: Annotated[AnswerModel, Depends(get_answer_model)],
-    facts: Annotated[FactReader, Depends(get_fact_reader)],
+    facts: Annotated[SqlFactReader, Depends(get_fact_reader)],
 ) -> AnswerService:
     settings = get_settings()
     return AnswerService(
@@ -157,4 +157,5 @@ def get_answer_service(
         top_k=settings.answer_top_k,
         max_context_chunks=settings.answer_max_context_chunks,
         verifier=ClaimVerifier(facts),
+        table_reader=facts,
     )

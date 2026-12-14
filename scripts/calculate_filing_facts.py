@@ -9,9 +9,9 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from agents.table import QueryPlan, TableError, execute_table
+from api.calculations import CalculationResponse
 from api.db import build_engine, make_sessionmaker
 from api.repos.facts import SqlFactReader
-from api.routers.calculate import CalculationResponse
 from common.config import get_settings
 
 

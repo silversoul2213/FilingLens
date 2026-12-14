@@ -9,9 +9,10 @@ the prompt hash (apps/api/CLAUDE.md).
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal
 from typing import Protocol, runtime_checkable
 
@@ -19,14 +20,16 @@ import structlog
 
 from agents.answer_types import AbstainReason, AnswerResult
 from agents.citations import resolve_answer
+from agents.comparison import compare_annual
 from agents.context import build_context, render_user_message
 from agents.prompting import load_prompt, prompt_hash
-from agents.question import QuestionScope, scope_question
+from agents.question import AnnualComparison, QuestionScope, scope_question
 from agents.synthesizer import (
     AnswerModel,
     AnswerModelConfigError,
     AnswerModelUpstreamError,
 )
+from agents.table import TableFactReader, TableResult
 from api.errors import ModelUnavailableError, UpstreamModelError
 from common.cost import estimate_model_cost
 from common.retrieval_types import RetrievedChunk, SearchFilters
@@ -65,6 +68,7 @@ class AskMeta:
 class AskOutcome:
     result: AnswerResult
     meta: AskMeta
+    calculation: TableResult | None = None
 
 
 def _question_fingerprint(question: str) -> str:
@@ -82,12 +86,14 @@ class AnswerService:
         top_k: int,
         max_context_chunks: int,
         verifier: Verifier | None = None,
+        table_reader: TableFactReader | None = None,
     ) -> None:
         self._retriever = retriever
         self._model = model
         self._top_k = top_k
         self._max_context_chunks = max_context_chunks
         self._verifier = verifier
+        self._table_reader = table_reader
 
     async def ask(self, question: str, filters: SearchFilters) -> AskOutcome:
         started = time.perf_counter()
@@ -97,6 +103,14 @@ class AnswerService:
         if scope is not None:
             if scope.conflicts:
                 return _abstain_without_model(question, started, "no_chunks")
+            if scope.comparison is not None and self._table_reader is not None:
+                return await self._ask_comparison(
+                    question,
+                    started,
+                    scope.comparison,
+                    scope.filters,
+                    self._table_reader,
+                )
             if scope.requests_amount and scope.lookup is None:
                 return _abstain_without_model(
                     question, started, "insufficient_evidence"
@@ -161,6 +175,41 @@ class AnswerService:
             claims=len(result.claims),
         )
         return AskOutcome(result=result, meta=meta)
+
+    async def _ask_comparison(
+        self,
+        question: str,
+        started: float,
+        comparison: AnnualComparison,
+        filters: SearchFilters,
+        table_reader: TableFactReader,
+    ) -> AskOutcome:
+        async def search(year: int) -> list[RetrievedChunk]:
+            return await self._retriever.retrieve(
+                f"{comparison.ticker} FY{year} consolidated {comparison.metric}",
+                replace(filters, fiscal_year=year),
+                self._top_k,
+            )
+
+        base, current = await asyncio.gather(
+            search(comparison.base_year), search(comparison.current_year)
+        )
+        computed = await compare_annual(comparison, base, current, table_reader)
+        if computed is None:
+            return _abstain_without_model(question, started, "insufficient_evidence")
+        result, table = computed
+        meta = AskMeta(None, _elapsed_ms(started), None, None, cost_usd=Decimal("0"))
+        logger.info(
+            "ask_completed",
+            status=result.status,
+            path="annual_comparison",
+            question_sha256=_question_fingerprint(question),
+            latency_ms=meta.latency_ms,
+            cost_usd="0",
+            chunks=len(base) + len(current),
+            claims=len(result.claims),
+        )
+        return AskOutcome(result, meta, table)
 
 
 def _elapsed_ms(started: float) -> int:

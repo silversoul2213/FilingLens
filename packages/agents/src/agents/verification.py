@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from dataclasses import replace
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Protocol
 
 from agents.answer_types import AnswerResult, Citation, Claim, FactEvidence
 from agents.question import AnnualLookup, QuestionScope
+from agents.table import TableFactReader
 from common.money import to_decimal
+from common.retrieval_types import RetrievedChunk
 
 # These are consolidated annual concepts. A segment, quarterly value, ratio,
 # year-over-year change or forecast needs a different verification contract.
@@ -86,6 +89,42 @@ def _contains_prose_sentence(quote: str, text: str) -> bool:
     # complete sentence so dropping something like a negation cannot pass.
     normalized = " ".join(quote.split())
     return bool(re.search(rf"(?:^|[.!?] ){re.escape(text)}(?= |$)", normalized))
+
+
+async def find_annual_evidence(
+    lookup: AnnualLookup, candidates: Sequence[RetrievedChunk], reader: TableFactReader
+) -> tuple[Citation, FactEvidence] | None:
+    """Find an exact filing quote for an annual ledger value."""
+    facts: dict[str, FactEvidence | None] = {}
+    for row in candidates:
+        chunk = row.chunk
+        if (chunk.ticker, chunk.fiscal_year, chunk.form_type) != (
+            lookup.ticker,
+            lookup.fiscal_year,
+            "10-K",
+        ):
+            continue
+        accession = chunk.filing_accession
+        if accession not in facts:
+            facts[accession] = await reader.reported_fact(
+                accession, lookup.ticker, lookup.fiscal_year, "FY", lookup.metric
+            )
+        fact = facts[accession]
+        if fact is None:
+            continue
+        display_units = (
+            ((1, "per share"),)
+            if fact.unit == "USD/share"
+            else ((1, None), (1_000_000, "million"), (1_000_000_000, "billion"))
+        )
+        for divisor, label in display_units:
+            value = (fact.value / divisor).normalize()
+            if any(
+                _excerpt_contains_amount(chunk.text, lookup.metric, amount, label)
+                for amount in (format(value, "f"), format(value, ",f"))
+            ):
+                return Citation.from_chunk(chunk), fact
+    return None
 
 
 class ClaimVerifier:

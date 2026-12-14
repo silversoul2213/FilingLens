@@ -93,21 +93,7 @@ def resolve_answer(
             if tag not in citation_index:
                 chunk = by_tag[tag].chunk
                 citation_index[tag] = len(citations)
-                citations.append(
-                    Citation(
-                        chunk_id=chunk.chunk_id,
-                        filing_accession=chunk.filing_accession,
-                        section_key=chunk.section_key,
-                        chunk_index=chunk.chunk_index,
-                        char_start=chunk.char_start,
-                        char_end=chunk.char_end,
-                        quote=chunk.text,
-                        ticker=chunk.ticker,
-                        form_type=chunk.form_type,
-                        fiscal_year=chunk.fiscal_year,
-                        cik=chunk.cik,
-                    )
-                )
+                citations.append(Citation.from_chunk(chunk))
             valid.append(citation_index[tag])
         if valid:
             claims.append(Claim(text=text, citation_indexes=tuple(valid)))

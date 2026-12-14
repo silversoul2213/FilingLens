@@ -164,6 +164,7 @@ export interface components {
         | ("no_chunks" | "insufficient_evidence" | "no_supported_claims" | "verification_failed")
         | null;
       meta: components["schemas"]["AskMetaOut"];
+      calculation?: components["schemas"]["CalculationResponse"] | null;
     };
     /** CalculationInput */
     CalculationInput: {

@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, replace
+from typing import cast
 
+from agents.table import Metric
 from common.retrieval_types import SearchFilters
 
 _COMPANY_NAMES = {
@@ -45,6 +47,11 @@ _METRIC_NAMES = {
     "total assets": r"(?:total )?assets",
     "diluted earnings per share": r"diluted (?:earnings per share|eps)",
 }
+_YEAR_TOKEN = r"(?:fy[ -]*|fiscal (?:year )?)?([0-9]{4})"
+_ANNUAL_DELTA = re.compile(
+    rf"(?:(?:by )?how much|how) did (?:consolidated |annual |total )*change "
+    rf"from {_YEAR_TOKEN} to {_YEAR_TOKEN}(?:,? in (?:usd|dollars))?\??"
+)
 _FISCAL_YEAR = re.compile(r"\b(?:fy[\s-]*)?((?:19|20|21)[0-9]{2})\b")
 _LOOKUP_PREFIX = re.compile(
     r"^(?:how much|by how much|what (?:was|were|is|are|amount|net|total|"
@@ -110,11 +117,20 @@ class AnnualLookup:
 
 
 @dataclass(frozen=True, slots=True)
+class AnnualComparison:
+    ticker: str
+    base_year: int
+    current_year: int
+    metric: Metric
+
+
+@dataclass(frozen=True, slots=True)
 class QuestionScope:
     filters: SearchFilters
     lookup: AnnualLookup | None
     conflicts: bool
     requests_amount: bool
+    comparison: AnnualComparison | None = None
 
 
 def _mentions(text: str, names: dict[str, str]) -> tuple[set[str], str]:
@@ -161,6 +177,23 @@ def scope_question(question: str, filters: SearchFilters) -> QuestionScope:
     requests_amount = plain_lookup or bool(_LOOKUP_PREFIX.match(text))
     ticker = constrained.ticker
     fiscal_year = constrained.fiscal_year
+    comparison = _ANNUAL_DELTA.fullmatch(" ".join(remaining.split()))
+    if (
+        comparison is not None
+        and ticker in _COMPANY_NAMES
+        and len(companies) <= 1
+        and len(metrics) == 1
+        and constrained.form_type in (None, "10-K")
+        and not conflicts
+    ):
+        base, current = map(int, comparison.groups())
+        if 1900 <= base < current <= 2100 and fiscal_year in (None, current):
+            plan = AnnualComparison(
+                ticker, base, current, cast(Metric, next(iter(metrics)))
+            )
+            return QuestionScope(
+                replace(constrained, form_type="10-K"), None, False, True, plan
+            )
     lookup = (
         AnnualLookup(ticker, fiscal_year, next(iter(metrics)))
         if (
