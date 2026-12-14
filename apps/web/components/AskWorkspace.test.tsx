@@ -1,11 +1,13 @@
 import { fireEvent, screen } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
-import { expect, it } from "vitest";
+import { beforeEach, expect, it } from "vitest";
 
 import HomePage from "@/app/page";
 import { apiBaseUrl } from "@/lib/api";
 import { server } from "@/test/msw/server";
 import { renderWithClient } from "@/test/utils";
+
+beforeEach(() => localStorage.clear());
 
 const askUrl = `${apiBaseUrl()}/ask/stream`;
 const meta = { model: "test-model", latency_ms: 120, input_tokens: 50, output_tokens: 12 };
@@ -93,4 +95,45 @@ it("keeps the question and shows an error after a malformed response", async () 
   expect(screen.getByRole("textbox", { name: "Question" })).toHaveValue(
     "What were Apple's total net sales in FY2023?",
   );
+});
+
+it("restores a completed question and its filters without sending it again", async () => {
+  let submissions = 0;
+  server.use(
+    http.post(askUrl, () => {
+      submissions += 1;
+      return streamResult({
+        status: "abstained",
+        answer: null,
+        claims: [],
+        citations: [],
+        abstain_reason: "no_supported_claims",
+        meta,
+      });
+    }),
+  );
+  const page = renderWithClient(<HomePage />);
+  fireEvent.change(screen.getByRole("textbox", { name: "Question" }), {
+    target: { value: "Find the cash flow statement" },
+  });
+  fireEvent.change(screen.getByRole("combobox", { name: "Company" }), {
+    target: { value: "ORCL" },
+  });
+  fireEvent.change(screen.getByRole("spinbutton", { name: "Fiscal year" }), {
+    target: { value: "2025" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Ask FilingLens" }));
+  await screen.findByRole("heading", { name: "Insufficient evidence" });
+  page.unmount();
+
+  renderWithClient(<HomePage />);
+  fireEvent.click(await screen.findByRole("button", { name: /Find the cash flow statement/ }));
+  expect(screen.getByRole("textbox", { name: "Question" })).toHaveValue(
+    "Find the cash flow statement",
+  );
+  expect(screen.getByRole("combobox", { name: "Company" })).toHaveValue("ORCL");
+  expect(screen.getByRole("spinbutton", { name: "Fiscal year" })).toHaveValue(2025);
+  expect(submissions).toBe(1);
+  fireEvent.click(screen.getByRole("button", { name: "Clear history" }));
+  expect(screen.queryByRole("region", { name: "Recent questions" })).toBeNull();
 });
