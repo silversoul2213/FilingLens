@@ -239,7 +239,11 @@ def test_record_sends_only_questions_and_can_be_replayed(
                     json={
                         "status": "answered",
                         "answer": "Revenue was $123.456 billion.",
-                        "meta": {"model": "fixture-model"},
+                        "meta": {
+                            "model": "fixture-model",
+                            "latency_ms": 121,
+                            "cost_usd": "0.00125",
+                        },
                         "citations": [
                             {
                                 "accession": "0000000001-24-000001",
@@ -253,7 +257,7 @@ def test_record_sends_only_questions_and_can_be_replayed(
                     json={
                         "status": "abstained",
                         "answer": None,
-                        "meta": {"model": None},
+                        "meta": {"model": None, "latency_ms": 5, "cost_usd": "0"},
                         "citations": [],
                     },
                 ),
@@ -271,6 +275,10 @@ def test_record_sends_only_questions_and_can_be_replayed(
     assert "fixture-model" in report
     assert "numeric exactness=1/1" in report
     assert "correct abstention=1/1" in report
+
+    assert "filing citation recall=1/1" in report
+    assert "recorded latency p95=121 ms (n=2)" in report
+    assert "mean estimated model cost=$0.000625 USD (n=2)" in report
 
 
 def test_record_failure_leaves_no_partial_file(

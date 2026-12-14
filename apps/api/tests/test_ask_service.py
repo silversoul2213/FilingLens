@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Sequence
+from decimal import Decimal
 from types import TracebackType
 from typing import cast
 
@@ -257,6 +258,7 @@ async def test_valid_cited_reply_yields_answered_result_with_resolved_citation()
         "What was revenue?", SearchFilters()
     )
 
+    assert outcome.meta.cost_usd == Decimal("0.000072")  # 7 input and 13 output
     assert outcome.result.status == "answered"
     assert outcome.result.answer == "Net sales were $383,285 million."
     citation = outcome.result.citations[0]
