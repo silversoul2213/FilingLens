@@ -47,7 +47,7 @@ This status table is the honest core of the README. It maps directly to the sing
 | **6**  | Frontend v1                                     | 🟡 In progress | Ask form, filters for 25 issuers, streamed results, citation excerpts, XBRL evidence and local question history.                      |
 | **7**  | Deep path: planner, agents, table engine        | 🟡 In progress | Typed annual, quarter and YTD calculations through the API and CLI. The natural-language planner and deep route remain pending.       |
 | **8**  | Verifier, abstention, ablation study            | 🟡 In progress | The demo checks selected annual amounts with XBRL and checks qualitative answers against complete cited sentences.                    |
-| **9**  | Frontend v2 + LLMOps hardening                  | 🟡 In progress | The source viewer opens the full section and highlights cited spans. Risk diffs and operational checks remain pending.                |
+| **9**  | Frontend v2 + LLMOps hardening                  | 🟡 In progress | Full-section citation highlighting, annual risk-factor comparison, and a tested PostgreSQL restore runbook.                           |
 | **10** | Ship: deploy, README, demo, writeup             | ⚪ Planned     | Deployed demo, actuals-only README, 3-minute demo, blog writeup.                                                                      |
 
 ---
@@ -416,6 +416,15 @@ citation recall, and correct abstention on unanswerable items. Reports carry the
 model IDs, prompt hashes and denominators. Recordings with token cost and latency
 also report mean cost and p95 latency. Pass `EVAL_ARGS='--subset 20 --seed 42'` to
 both Make commands for the same seeded sample. The [scoreboard](docs/METRICS.md) records measured results.
+
+Open **Compare risk factors** in the app to compare Item 1A in two annual
+filings from the same issuer. The comparison shows added, removed and updated
+passages with both SEC filing links. Local BGE embeddings and word overlap
+align the indexed passages.
+
+Run `make load-ask` to exercise 20 concurrent in-process HTTP requests against
+the seeded database with real retrieval and scripted synthesis. The default
+three-batch run checks each cited amount and uses zero model API calls.
 
 See the [backup and restore runbook](docs/BACKUP_RESTORE.md) for recovering the
 local PostgreSQL corpus.

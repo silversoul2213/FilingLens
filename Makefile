@@ -1,6 +1,6 @@
 # FilingLens — task runner. Every target promised in CLAUDE.md is present.
 .PHONY: setup dev test-fast test test-api test-web e2e e2e-live lint typecheck \
-        eval eval-corpus eval-ingestion eval-retrieval eval-full gate api-types record-cassettes migrate backfill
+        eval eval-corpus eval-ingestion eval-retrieval eval-full load-ask gate api-types record-cassettes migrate backfill
 
 GOLDEN ?= packages/evals/golden/golden_v1.jsonl
 REPLAY ?= data/evals/replay.jsonl
@@ -94,6 +94,9 @@ eval-corpus:
 
 eval-retrieval:
 	HF_HUB_OFFLINE=1 uv run --locked --group models python scripts/eval_retrieval.py $(ARGS)
+
+load-ask:
+	HF_HUB_OFFLINE=1 uv run --locked --group models python scripts/load_ask.py $(ARGS)
 
 eval-full: record-cassettes
 	$(MAKE) eval GOLDEN="$(GOLDEN)" REPLAY="$(REPLAY)"
