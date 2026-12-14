@@ -24,7 +24,7 @@ This file is the single source of truth for progress. Rules:
 | 4     | Fast path + /ask API           | —             | —                  | Cited JSON and SSE with stage timings and estimated model cost. Recorded answer quality remains unmeasured.           |
 | 5     | Router cascade                 | —             | —                  |                                                                                                                       |
 | 6     | Frontend v1                    | —             | —                  | All 25 issuers selectable. The browser stores the five latest successful question/filter combinations locally.        |
-| 7     | Deep path agents               | —             | —                  | Typed annual fact operations available through `POST /calculate` and the local CLI.                                   |
+| 7     | Deep path agents               | —             | —                  | Typed annual, quarter and YTD fact operations available through `POST /calculate` and the local CLI.                  |
 | 8     | Verifier + ablations           | —             | —                  | Eight known-correct annual fixture claims accepted on the expanded corpus. Live ablations remain pending.             |
 | 9     | Frontend v2 + LLMOps           | —             | —                  | The browser can open the full section, highlight exact cited spans and jump among them.                               |
 | 10    | Ship                           | —             | —                  |                                                                                                                       |
@@ -103,6 +103,40 @@ model API calls.
 Reproduce the section benchmark with
 `make eval-retrieval ARGS='--torch-threads 4 --rerank-k 20'`. See the
 [development labels](../packages/evals/drafts/retrieval_dev.jsonl).
+
+### Scoped lexical fallback and current default, 2026-12-15
+
+The same 60-query development suite exercised the fallback. For a scoped
+natural-language query with zero strict FTS hits, FTS tries individual terms
+and normalizes the scores by chunk length. Phrase and negation operators
+retain their original behavior.
+
+| Configuration                           | Recall@10 | MRR@10 | nDCG@5 | Warm p50 (ms) | Warm p95 (ms) |   n |
+| --------------------------------------- | --------: | -----: | -----: | ------------: | ------------: | --: |
+| Dense                                   |    0.9500 | 0.7172 | 0.7758 |          82.9 |         305.5 |  60 |
+| FTS with scoped fallback                |    0.9500 | 0.6512 | 0.7152 |          25.1 |          77.3 |  60 |
+| Hybrid with scoped fallback             |    0.9667 | 0.7486 | 0.7919 |         107.9 |         325.5 |  60 |
+| Hybrid with scoped fallback + rerank 20 |    0.9500 | 0.6954 | 0.7543 |        1944.4 |        2472.4 |  60 |
+
+The API defaults to hybrid with scoped fallback. Cross-encoder reranking
+remains configurable. It missed the section nDCG@5 lift and combined latency
+targets on this run.
+
+| Configuration                           | Ledger match | Exact figure and accession in top 8 | Correct claims accepted | Perturbations rejected | Retrieval p50 (s) | Retrieval p95 (s) |
+| --------------------------------------- | -----------: | ----------------------------------: | ----------------------: | ---------------------: | ----------------: | ----------------: |
+| Hybrid with scoped fallback             |          8/8 |                                 8/8 |                     8/8 |                  48/48 |              0.04 |              5.99 |
+| Hybrid with scoped fallback + rerank 20 |          8/8 |                                 8/8 |                     8/8 |                  48/48 |              1.76 |              8.78 |
+
+These annual fixture runs include cold startup and use the same eight
+constructed correct claims. The 48 variants change an amount, scale, issuer,
+year or metric, or append an unsupported claim. The observed false rejection
+count was 0/8 per configuration. This sample measures the structural and
+numeric verifier. Faithfulness from live model responses remains unmeasured.
+
+| Date       | Phase | Check                                  | Result                                                        | Scope                                                                                                                                                 |
+| ---------- | ----- | -------------------------------------- | ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-12-15 | 7     | Exact quarterly and YTD source windows | 2/2 exact values and dates, mismatched filing period rejected | Apple FY2024 Q3, accession `0000320193-24-000081`. The quarter was $85.777B and YTD was $296.105B.                                                    |
+| 2026-12-15 | 9     | PostgreSQL backup and fresh restore    | 128 MB, checksum and catalog counts matched, 92.96 s total    | 335 filings, 4 amendments, 138,787 facts, 4,241 sections and 39,954 chunks. Health, section and calculation requests passed on the restored database. |
 
 ## Gate reports
 

@@ -148,14 +148,36 @@ def exact_figure(value: Decimal, unit: str) -> re.Pattern[str]:
     return re.compile(rf"(?<![0-9,.])(?:{choices})(?![0-9]|[,.][0-9])")
 
 
+def _perturbed_claims(
+    case: Reference, amount: str, suffix: str, tag: str
+) -> tuple[str, ...]:
+    label = f"{case.ticker} {case.metric} in FY{case.period_end.year}"
+    digit = amount[:-1] + str((int(amount[-1]) + 1) % 10)
+    scale = " billion" if suffix != " billion" else " million"
+    ticker = "AAPL" if case.ticker != "AAPL" else "MSFT"
+    metric = "net income" if case.metric != "net income" else "revenue"
+    return (
+        f"{label} was ${digit}{suffix}. [{tag}]",
+        f"{label} was ${amount}{scale}. [{tag}]",
+        f"{ticker} {case.metric} in FY{case.period_end.year} "
+        f"was ${amount}{suffix}. [{tag}]",
+        f"{case.ticker} {case.metric} in FY{case.period_end.year + 1} "
+        f"was ${amount}{suffix}. [{tag}]",
+        f"{case.ticker} {metric} in FY{case.period_end.year} "
+        f"was ${amount}{suffix}. [{tag}]",
+        f"{label} was ${amount}{suffix}. [{tag}] "
+        f"The company guaranteed profits for every shareholder. [{tag}]",
+    )
+
+
 async def check_known_claim(
     case: Reference,
     value: Decimal,
     candidates: list[RetrievedChunk],
     scope: QuestionScope,
     verifier: ClaimVerifier,
-) -> bool:
-    """Probe support for a known correct claim using only retrieved citations."""
+) -> tuple[bool, int, int]:
+    """Verify a correct claim and corruptions using its retrieved citations."""
     context = build_context(candidates, max_chunks=8)
     scales = (
         ((1, " per share"),)
@@ -167,15 +189,23 @@ async def check_known_claim(
             continue
         for factor, suffix in scales:
             scaled = (value / factor).normalize()
-            for amount in {format(scaled, "f"), format(scaled, ",f")}:
+            for amount in dict.fromkeys((format(scaled, "f"), format(scaled, ",f"))):
                 raw = (
                     f"{case.ticker} {case.metric} in FY{case.period_end.year} "
                     f"was ${amount}{suffix}. [{tag}]"
                 )
                 parsed = resolve_answer(raw, context.by_tag, require_complete=True)
                 if (await verifier.verify(parsed, scope)).status == "answered":
-                    return True
-    return False
+                    perturbations = _perturbed_claims(case, amount, suffix, tag)
+                    rejected = 0
+                    for variant in perturbations:
+                        invalid = resolve_answer(
+                            variant, context.by_tag, require_complete=True
+                        )
+                        checked = await verifier.verify(invalid, scope)
+                        rejected += checked.status == "abstained"
+                    return True, rejected, len(perturbations)
+    return False, 0, 0
 
 
 def write_dataset(output: Path) -> None:
@@ -271,7 +301,7 @@ async def measure_corpus() -> None:
         reader = SqlFactReader(make_sessionmaker(engine))
         verifier = ClaimVerifier(reader)
         retriever = get_retriever(make_sync_sessionmaker(sync_engine))
-        facts = evidence = verified = 0
+        facts = evidence = verified = rejected = perturbation_count = 0
         latencies: list[float] = []
         for case in _CASES:
             scope = scope_question(case.question, SearchFilters())
@@ -296,8 +326,12 @@ async def measure_corpus() -> None:
             )
             facts += exact
             evidence += hit
-            accepted = await check_known_claim(case, value, candidates, scope, verifier)
+            accepted, caught, attempted = await check_known_claim(
+                case, value, candidates, scope, verifier
+            )
             verified += accepted
+            rejected += caught
+            perturbation_count += attempted
             print(
                 f"{case.question} XBRL={'hit' if exact else 'miss'} "
                 f"retrieval={'hit' if hit else 'miss'} "
@@ -307,6 +341,7 @@ async def measure_corpus() -> None:
         print(f"SEC fixture fact agreement={facts}/{len(_CASES)}")
         print(f"Exact-figure and accession hit@8={evidence}/{len(_CASES)}")
         print(f"Known-correct claim acceptance={verified}/{len(_CASES)}")
+        print(f"Perturbed claims rejected={rejected}/{perturbation_count}")
         p95 = sorted(latencies)[math.ceil(0.95 * len(latencies)) - 1]
         print(
             f"Retrieval latency p50={median(latencies):.2f}s p95={p95:.2f}s "
