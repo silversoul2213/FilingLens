@@ -47,7 +47,7 @@ This status table is the honest core of the README. It maps directly to the sing
 | **6**  | Frontend v1                                     | 🟡 In progress | Ask form, filters for 25 issuers, streamed results, citation excerpts, XBRL evidence and local question history.                      |
 | **7**  | Deep path: planner, agents, table engine        | 🟡 In progress | Typed annual fact calculations through the API and CLI. The natural-language planner and deep route remain pending.                   |
 | **8**  | Verifier, abstention, ablation study            | 🟡 In progress | The demo checks selected annual amounts with XBRL and checks qualitative answers against complete cited sentences.                    |
-| **9**  | Frontend v2 + LLMOps hardening                  | ⚪ Planned     | Risk-factor YoY diff, per-claim verification badges, rate limiting + budget caps, nightly eval alarm.                                 |
+| **9**  | Frontend v2 + LLMOps hardening                  | 🟡 In progress | The source viewer opens the full section and highlights cited spans. Risk diffs and operational checks remain pending.                |
 | **10** | Ship: deploy, README, demo, writeup             | ⚪ Planned     | Deployed demo, actuals-only README, 3-minute demo, blog writeup.                                                                      |
 
 ---

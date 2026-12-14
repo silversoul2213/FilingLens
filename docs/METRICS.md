@@ -26,7 +26,7 @@ This file is the single source of truth for progress. Rules:
 | 6     | Frontend v1                    | —             | —                  | All 25 issuers selectable. The browser stores the five latest successful question/filter combinations locally.        |
 | 7     | Deep path agents               | —             | —                  | Typed annual fact operations available through `POST /calculate` and the local CLI.                                   |
 | 8     | Verifier + ablations           | —             | —                  | Eight known-correct annual fixture claims accepted on the expanded corpus. Live ablations remain pending.             |
-| 9     | Frontend v2 + LLMOps           | —             | —                  |                                                                                                                       |
+| 9     | Frontend v2 + LLMOps           | —             | —                  | The browser can open the full section, highlight exact cited spans and jump among them.                               |
 | 10    | Ship                           | —             | —                  |                                                                                                                       |
 
 ---

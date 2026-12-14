@@ -21,10 +21,10 @@ and sample sizes are in [the scoreboard](docs/METRICS.md).
 | --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | 1 · Ingestion (Phase 1)                       | Annual and quarterly backfills support the original 25 issuers. Section and fact samples pass locally. Complete independent verification.                                                                                                                                          | Backfill three fiscal years across 25 issuers in under 60 min and repeat without duplicates. Check at least 50 labeled sections across 10 filings and 40 hand-checked XBRL values across at least two issuers. Meet the original 95% section and 98% fact targets. |
 | 2 · Retrieval and reference data (Phases 2–3) | The 60-query development benchmark measures dense, lexical, fused and reranked retrieval. Improve reranker lift and latency. Complete the 25 human-authored sprint answers, then expand the stratified dataset and seal the holdout.                                               | Publish recall@10, MRR@10, nDCG@5 and warm p95 for each retrieval configuration. Validate the split, source citations and at least 20 unanswerables. Add the faithfulness judge, trace/cost recording and CI replay.                                               |
-| 3 · Fast answers and web (Phases 4 and 6)     | The ask flow returns estimated model cost and saves local question history. Record a live development run after model spend approval. Add filter-scoped caching, source highlighting and accessibility checks.                                                                     | Report answer quality, abstention, cost and warm/cached latency. Exercise a cited answer through the browser and inspect its source span.                                                                                                                          |
+| 3 · Fast answers and web (Phases 4 and 6)     | The ask flow returns estimated model cost, saves local question history and highlights the cited spans in a full-section viewer. Record a live development run after model spend approval. Add filter-scoped caching and accessibility checks.                                     | Report answer quality, abstention, cost and warm/cached latency. Exercise a cited answer through the browser and inspect its source span.                                                                                                                          |
 | 4 · Routing and calculations (Phases 5 and 7) | The typed annual calculation API and CLI compute values, sums, deltas, growth and ratios with SEC provenance. Build the heuristic router and wire the planner and retrieval steps into the deep route. Train the classifier after its human-reviewed training and test sets exist. | Check both source periods for every derived value. Run the 10 deep-path scenarios and report held-out router accuracy, macro-F1 and numeric misroutes.                                                                                                             |
 | 5 · Verification (Phase 8)                    | Add prose entailment, bounded regeneration and a 40-answer perturbation set. Run the four combinations of router and verifier on the same development questions.                                                                                                                   | Publish catch rate, false-positive rate, faithfulness, numeric accuracy, cost and latency. Run the sealed holdout for the first time at the Phase 8 gate.                                                                                                          |
-| 6 · Operations and release (Phases 9–10)      | Finish the risk-factor diff, source viewer and run inspector. Add budgets, rate limits, load tests, backup/restore and nightly regression checks. Then deploy the demo, verify a fresh setup and record the walkthrough.                                                           | Verify five scripted queries on the hosted stack, five green nightlies, the 20-user load check, and the 15-minute fresh-machine setup. Publish measured results and release tags.                                                                                  |
+| 6 · Operations and release (Phases 9–10)      | The source viewer highlights citation spans in full filing sections. Build the risk-factor diff and run inspector. Add budgets, rate limits, load tests, backup/restore and nightly regression checks. Then deploy the demo, verify a fresh setup and record the walkthrough.      | Verify five scripted queries on the hosted stack, five green nightlies, the 20-user load check, and the 15-minute fresh-machine setup. Publish measured results and release tags.                                                                                  |
 
 Phase 1 scored 60/60 on the labeled section sample and 47/47 on the
 transcribed XBRL sample. Run `make eval-ingestion` to reproduce both results.
@@ -264,7 +264,7 @@ fetch 10-K/10-Q filings, extract clean sections, and load normalized XBRL facts.
 **Build**
 
 - [x] `EdgarClient`: httpx, token-bucket ≤ 10 req/s, `User-Agent: FilingLens/<ver>
-    (<your email>)`, retries with backoff + jitter, on-disk raw cache keyed by URL.
+  (<your email>)`, retries with backoff + jitter, on-disk raw cache keyed by URL.
 - [x] Universe config (tickers ↔ CIKs) + submissions-API filing discovery
       (10-K, 10-Q, ignore amendments in v1 but record them).
 - [x] `SectionParser`: primary-doc HTML → canonical sections (Item 1, 1A, 2, 3, 7,
@@ -512,13 +512,13 @@ provenance. The LLM narrates; the table engine computes.
       max-steps, structured outputs via Pydantic with parse-retry (n=2). No
       framework.
 - [ ] Planner (Sonnet): question → `Plan{subqueries[], needs_tables, entities[],
-    periods[]}` with schema-validated output.
+  periods[]}` with schema-validated output.
 - [ ] RetrievalAgent: per-subquery hybrid+rerank, cross-subquery dedupe, source pack
       assembly.
 - [ ] **TableAgent**: NL → `QueryPlan` DSL (pydantic: metric tags with synonym map →
       XBRL tags, tickers, fiscal periods, op ∈ {value, sum, delta, growth_pct,
       ratio}) → validator → pandas executor over `facts` → `Result{value: Decimal,
-    unit, period, provenance{accession, tag}}`. No generated code, ever.
+  unit, period, provenance{accession, tag}}`. No generated code, ever.
 - [ ] Synthesizer (Sonnet): compose answer using ONLY TableAgent results (verbatim
       numbers) + quoted chunks; citation markers; declares which claims are numeric.
 - [ ] Wire deep path into `/ask`; step-level Langfuse spans.
@@ -599,7 +599,7 @@ unattended.
 - [ ] Risk-factor diff: backend endpoint aligning Item 1A paragraphs YoY (embedding
       similarity + Hungarian/greedy match) → added/removed/changed + one-line
       summaries; web side-by-side diff view.
-- [ ] Source viewer upgrade: full section with all cited spans highlighted, jump
+- [x] Source viewer upgrade: full section with all cited spans highlighted, jump
       between citations.
 - [ ] Per-claim verification badges (verified / regenerated / dropped) with
       tooltips; run inspector (Langfuse deep link, cost breakdown).

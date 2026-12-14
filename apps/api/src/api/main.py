@@ -23,6 +23,7 @@ from api.middleware import RequestIdMiddleware
 from api.routers.ask import router as ask_router
 from api.routers.calculate import router as calculate_router
 from api.routers.health import router as health_router
+from api.routers.sections import router as sections_router
 from common.config import get_settings
 from common.logging import configure_logging
 
@@ -72,4 +73,5 @@ def create_app(cors_origins: Sequence[str] = DEFAULT_DEV_ORIGINS) -> FastAPI:
     app.include_router(health_router)
     app.include_router(ask_router)
     app.include_router(calculate_router)
+    app.include_router(sections_router)
     return app

@@ -146,3 +146,26 @@ export async function fetchAnswer(
 
   throw new Error("Could not complete the request.");
 }
+
+const SectionSchema = z.object({
+  accession: z.string(),
+  section_key: z.string(),
+  title: z.string(),
+  text: z.string(),
+}) satisfies z.ZodType<components["schemas"]["SectionResponse"]>;
+export type FilingSection = z.infer<typeof SectionSchema>;
+
+export async function fetchSection(
+  accession: string,
+  sectionKey: string,
+  signal: AbortSignal,
+): Promise<FilingSection> {
+  const path = `/filings/${encodeURIComponent(accession)}/sections/${encodeURIComponent(sectionKey)}`;
+  const response = await fetch(`${apiBaseUrl()}${path}`, { signal });
+  if (!response.ok) throw new Error("Could not load the filing section.");
+  const section = SectionSchema.parse(await response.json());
+  if (section.accession !== accession || section.section_key !== sectionKey) {
+    throw new Error("The filing section did not match the requested source.");
+  }
+  return section;
+}

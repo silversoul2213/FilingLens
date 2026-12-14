@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { z } from "zod";
 
-import { fetchAnswer, type AskOutcome, type Citation } from "@/lib/api";
+import { SourcePanel } from "@/components/SourcePanel";
+import { fetchAnswer, type AskOutcome } from "@/lib/api";
 
 const EXAMPLES = [
   {
@@ -55,45 +56,6 @@ const abstentionMessages = {
   no_supported_claims: "No answer could be tied to the retrieved filing excerpts.",
   verification_failed: "The proposed answer could not be verified against the filing evidence.",
 };
-
-function filingUrl({ accession, cik: registrantCik }: Citation) {
-  const cik = Number(registrantCik ?? accession.slice(0, 10));
-  return `https://www.sec.gov/Archives/edgar/data/${cik}/${accession.replaceAll("-", "")}/${accession}-index.htm`;
-}
-
-function SourcePanel({ source, index }: { source: Citation; index: number }) {
-  return (
-    <aside
-      className="rounded-xl border border-[#d7cdb9] bg-[#fcf9f0] p-5"
-      id="filing-source"
-      aria-label="Filing excerpt"
-    >
-      <p className="text-xs font-semibold uppercase tracking-wider text-[#625437]">
-        Source {index + 1}
-      </p>
-      <h3 className="mt-2 text-lg font-semibold">
-        {source.ticker} · {source.form_type} · FY{source.fiscal_year}
-      </h3>
-      <p className="mb-4 mt-1 text-sm text-[#625437]">
-        {source.section_key.replaceAll("_", " ")} · {source.accession}
-      </p>
-      <blockquote
-        className="max-h-80 overflow-auto whitespace-pre-wrap break-words border-l-2 border-[#b19459] pl-3 text-sm leading-6"
-        tabIndex={0}
-      >
-        {source.quote}
-      </blockquote>
-      <a
-        className="mt-4 inline-block text-sm font-semibold text-[#075548] underline underline-offset-4"
-        href={filingUrl(source)}
-        target="_blank"
-        rel="noreferrer"
-      >
-        Open SEC filing
-      </a>
-    </aside>
-  );
-}
 
 export function AskWorkspace() {
   const [question, setQuestion] = useState("");
@@ -370,7 +332,11 @@ export function AskWorkspace() {
               </p>
             </section>
             {sourceIndex !== null && state.outcome.status === "answered" && (
-              <SourcePanel source={state.outcome.citations[sourceIndex]} index={sourceIndex} />
+              <SourcePanel
+                citations={state.outcome.citations}
+                index={sourceIndex}
+                onSelect={setSourceIndex}
+              />
             )}
           </div>
         )}

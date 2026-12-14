@@ -27,6 +27,7 @@ from api.errors import ModelUnavailableError
 from api.repos.facts import SqlFactReader
 from api.repos.health import SqlDbHealthChecker
 from api.repos.retrieval import ThreadpoolRetriever, build_sync_pipeline
+from api.repos.sections import SqlSectionReader
 from api.services.ask import AnswerService, Retriever
 from api.services.health import DbHealthChecker
 from common.config import get_settings
@@ -39,6 +40,14 @@ def get_db_checker(
     ],
 ) -> DbHealthChecker:
     return SqlDbHealthChecker(sessionmaker)
+
+
+def get_section_reader(
+    sessionmaker: Annotated[
+        async_sessionmaker[AsyncSession], Depends(get_sessionmaker)
+    ],
+) -> SqlSectionReader:
+    return SqlSectionReader(sessionmaker)
 
 
 # --- /ask wiring -----------------------------------------------------------------

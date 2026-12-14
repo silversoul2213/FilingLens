@@ -78,6 +78,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/filings/{accession}/sections/{section_key}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Filing Section */
+    get: operations["filing_section_filings__accession__sections__section_key__get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -294,6 +311,17 @@ export interface components {
       /** Inputs */
       inputs: components["schemas"]["AnnualInput"][];
     };
+    /** SectionResponse */
+    SectionResponse: {
+      /** Accession */
+      accession: string;
+      /** Section Key */
+      section_key: string;
+      /** Title */
+      title: string;
+      /** Text */
+      text: string;
+    };
     /** ValidationError */
     ValidationError: {
       /** Location */
@@ -426,6 +454,47 @@ export interface operations {
       };
       /** @description The indexed facts cannot support this calculation. */
       409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorEnvelope"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  filing_section_filings__accession__sections__section_key__get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        accession: string;
+        section_key: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SectionResponse"];
+        };
+      };
+      /** @description Not Found */
+      404: {
         headers: {
           [name: string]: unknown;
         };
