@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { z } from "zod";
 
+import { COMPANIES } from "@/lib/companies";
 import { SourcePanel } from "@/components/SourcePanel";
 import { fetchAnswer, type AskOutcome } from "@/lib/api";
 
@@ -164,31 +165,11 @@ export function AskWorkspace() {
               className="rounded-lg border border-[#cbd3c8] bg-white px-3 py-2"
             >
               <option value="">All companies</option>
-              <option value="ADBE">Adobe</option>
-              <option value="AMD">AMD</option>
-              <option value="GOOGL">Alphabet</option>
-              <option value="AMZN">Amazon</option>
-              <option value="ADI">Analog Devices</option>
-              <option value="AAPL">Apple</option>
-              <option value="AMAT">Applied Materials</option>
-              <option value="AVGO">Broadcom</option>
-              <option value="CSCO">Cisco</option>
-              <option value="IBM">IBM</option>
-              <option value="INTC">Intel</option>
-              <option value="INTU">Intuit</option>
-              <option value="KLAC">KLA</option>
-              <option value="LRCX">Lam Research</option>
-              <option value="META">Meta</option>
-              <option value="MU">Micron</option>
-              <option value="MSFT">Microsoft</option>
-              <option value="NVDA">NVIDIA</option>
-              <option value="ORCL">Oracle</option>
-              <option value="PANW">Palo Alto Networks</option>
-              <option value="QCOM">Qualcomm</option>
-              <option value="CRM">Salesforce</option>
-              <option value="NOW">ServiceNow</option>
-              <option value="SNPS">Synopsys</option>
-              <option value="TXN">Texas Instruments</option>
+              {COMPANIES.map(([value, name]) => (
+                <option key={value} value={value}>
+                  {name}
+                </option>
+              ))}
             </select>
           </label>
           <label className="grid gap-1 text-sm font-medium">

@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 import { AskWorkspace } from "@/components/AskWorkspace";
 import { HealthBadge } from "@/components/HealthBadge";
 
@@ -7,7 +9,15 @@ export default function HomePage() {
       <header className="border-b border-[#dce0d6] bg-[#edf1e7]">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-5 py-4 sm:px-10">
           <span className="text-lg font-bold tracking-tight">FilingLens</span>
-          <HealthBadge />
+          <div className="flex items-center gap-4">
+            <Link
+              href="/risk-factors"
+              className="text-sm font-semibold text-[#075548] underline underline-offset-4"
+            >
+              Compare risk factors
+            </Link>
+            <HealthBadge />
+          </div>
         </div>
       </header>
       <main className="mx-auto max-w-6xl px-5 pb-14 pt-10 sm:px-10 sm:pt-16">

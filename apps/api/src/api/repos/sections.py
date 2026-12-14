@@ -16,6 +16,11 @@ class FilingSection:
     text: str
 
 
+@dataclass(frozen=True, slots=True)
+class AnnualRiskSection(FilingSection):
+    filing_url: str
+
+
 class SqlSectionReader:
     def __init__(self, session_factory: async_sessionmaker[AsyncSession]) -> None:
         self._session_factory = session_factory
@@ -33,3 +38,46 @@ class SqlSectionReader:
         if row is None:
             return None
         return FilingSection(accession, section_key, row.title, row.text)
+
+    async def annual_risk_sections(
+        self, ticker: str, base_year: int, current_year: int
+    ) -> tuple[AnnualRiskSection, AnnualRiskSection] | None:
+        statement = (
+            select(
+                Filing.accession_number,
+                Section.title,
+                Section.text,
+                Filing.fiscal_year,
+                Filing.primary_doc_url,
+            )
+            .join(Filing, Section.filing_id == Filing.id)
+            .where(
+                Filing.ticker == ticker,
+                Filing.form_type == "10-K",
+                Filing.fiscal_period == "FY",
+                Filing.fiscal_year.in_((base_year, current_year)),
+                Section.section_key == "item_1a",
+            )
+            .order_by(Filing.fiscal_year)
+        )
+        async with self._session_factory() as session:
+            rows = (await session.execute(statement)).all()
+        if [row.fiscal_year for row in rows] != [base_year, current_year]:
+            return None
+        previous, current = rows
+        return (
+            AnnualRiskSection(
+                previous.accession_number,
+                "item_1a",
+                previous.title,
+                previous.text,
+                previous.primary_doc_url,
+            ),
+            AnnualRiskSection(
+                current.accession_number,
+                "item_1a",
+                current.title,
+                current.text,
+                current.primary_doc_url,
+            ),
+        )

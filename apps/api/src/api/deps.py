@@ -13,6 +13,7 @@ pipeline on a worker thread, never on the event loop and never at import time
 from __future__ import annotations
 
 import threading
+from collections.abc import Callable
 from functools import lru_cache
 from typing import Annotated
 
@@ -84,6 +85,10 @@ def _embedder() -> Embedder:
 def _reranker() -> Reranker:
     with _MODELS_LOCK:
         return _load_reranker()
+
+
+def get_embedder_factory() -> Callable[[], Embedder]:
+    return _embedder
 
 
 def get_retriever(

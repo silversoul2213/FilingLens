@@ -169,3 +169,44 @@ export async function fetchSection(
   }
   return section;
 }
+
+const RiskPassageSchema = z.object({
+  text: z.string(),
+  start: z.number().int().nonnegative(),
+  end: z.number().int().nonnegative(),
+});
+
+const secUrl = z.url().refine((url) => new URL(url).origin === "https://www.sec.gov");
+const RiskComparisonSchema = z.object({
+  ticker: z.string(),
+  base_year: z.number().int(),
+  current_year: z.number().int(),
+  base_accession: z.string(),
+  current_accession: z.string(),
+  base_filing_url: secUrl,
+  current_filing_url: secUrl,
+  changes: z.array(
+    z.object({
+      kind: z.enum(["added", "removed", "changed"]),
+      previous: RiskPassageSchema.nullable(),
+      current: RiskPassageSchema.nullable(),
+    }),
+  ),
+}) satisfies z.ZodType<components["schemas"]["RiskComparison"]>;
+
+export type RiskComparison = z.infer<typeof RiskComparisonSchema>;
+
+export async function fetchRiskComparison(
+  ticker: string,
+  baseYear: string,
+  currentYear: string,
+  signal: AbortSignal,
+): Promise<RiskComparison> {
+  const query = new URLSearchParams({ ticker, base_year: baseYear, current_year: currentYear });
+  const response = await fetch(`${apiBaseUrl()}/risk-factors?${query}`, { signal });
+  if (response.status === 404) {
+    throw new Error("Two annual risk-factor sections are required for this comparison.");
+  }
+  if (!response.ok) throw new Error("Could not compare the filings.");
+  return RiskComparisonSchema.parse(await response.json());
+}

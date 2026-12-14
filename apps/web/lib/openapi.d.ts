@@ -95,6 +95,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/risk-factors": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Risk Factors */
+    get: operations["risk_factors_risk_factors_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -312,6 +329,15 @@ export interface components {
        */
       db: "up" | "down";
     };
+    /** Passage */
+    Passage: {
+      /** Text */
+      text: string;
+      /** Start */
+      start: number;
+      /** End */
+      end: number;
+    };
     /**
      * QueryPlan
      * @description Delta, growth and ratio take the base first, followed by the current value.
@@ -324,6 +350,35 @@ export interface components {
       operation: "value" | "sum" | "delta" | "growth_pct" | "ratio";
       /** Inputs */
       inputs: components["schemas"]["FactInput"][];
+    };
+    /** RiskChange */
+    RiskChange: {
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "added" | "removed" | "changed";
+      previous: components["schemas"]["Passage"] | null;
+      current: components["schemas"]["Passage"] | null;
+    };
+    /** RiskComparison */
+    RiskComparison: {
+      /** Ticker */
+      ticker: string;
+      /** Base Year */
+      base_year: number;
+      /** Current Year */
+      current_year: number;
+      /** Base Accession */
+      base_accession: string;
+      /** Current Accession */
+      current_accession: string;
+      /** Base Filing Url */
+      base_filing_url: string;
+      /** Current Filing Url */
+      current_filing_url: string;
+      /** Changes */
+      changes: components["schemas"]["RiskChange"][];
     };
     /** SectionResponse */
     SectionResponse: {
@@ -505,6 +560,48 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["SectionResponse"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorEnvelope"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  risk_factors_risk_factors_get: {
+    parameters: {
+      query: {
+        ticker: string;
+        base_year: number;
+        current_year: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RiskComparison"];
         };
       };
       /** @description Not Found */
