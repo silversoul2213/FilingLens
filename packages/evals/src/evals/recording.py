@@ -1,11 +1,12 @@
 """Capture local API outcomes in the JSONL format consumed by replay."""
 
 from collections.abc import Sequence
+from decimal import Decimal
 from pathlib import Path
 from typing import Literal
 
 import httpx
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from evals.golden import GoldenItem
 from evals.runner import Citation, ReplayError, ReplayMeta, ReplayRecord
@@ -13,6 +14,8 @@ from evals.runner import Citation, ReplayError, ReplayMeta, ReplayRecord
 
 class _ResponseMeta(BaseModel):
     model: str | None
+    latency_ms: int | None = Field(default=None, ge=0)
+    cost_usd: Decimal | None = Field(default=None, ge=0)
 
 
 class _Source(BaseModel):
@@ -51,6 +54,8 @@ def _record_answer(
             question=item.question,
             abstained=body.status == "abstained",
             answer_text=body.answer,
+            latency_ms=body.meta.latency_ms,
+            cost_usd=body.meta.cost_usd,
             citations=tuple(
                 Citation(accession=source.accession, section_key=source.section_key)
                 for source in body.citations

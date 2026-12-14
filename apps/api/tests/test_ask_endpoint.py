@@ -174,6 +174,7 @@ async def test_answered_response_matches_documented_shape(
         "latency_ms": 42,
         "input_tokens": 7,
         "output_tokens": 13,
+        "cost_usd": None,
     }
 
 

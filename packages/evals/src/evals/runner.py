@@ -11,10 +11,12 @@ are computed when the validated expectations are supplied to the report.
 """
 
 from collections.abc import Sequence
+from decimal import Decimal
+from math import ceil
 from pathlib import Path
 from typing import Literal, Protocol
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from evals.golden import AnswerType, GoldenItem
 from evals.loader import load_json_line
@@ -45,6 +47,8 @@ class AskOutcome(BaseModel):
     abstained: bool
     answer_text: str | None
     citations: tuple[Citation, ...]
+    latency_ms: int | None = Field(default=None, ge=0)
+    cost_usd: Decimal | None = Field(default=None, ge=0)
 
 
 class Answerer(Protocol):
@@ -87,6 +91,8 @@ class ReplayRecord(BaseModel):
     abstained: bool
     answer_text: str | None
     citations: tuple[Citation, ...]
+    latency_ms: int | None = Field(default=None, ge=0)
+    cost_usd: Decimal | None = Field(default=None, ge=0)
 
 
 class ReplayAnswerer:
@@ -146,6 +152,8 @@ class ReplayAnswerer:
                 abstained=record.abstained,
                 answer_text=record.answer_text,
                 citations=record.citations,
+                latency_ms=record.latency_ms,
+                cost_usd=record.cost_usd,
             )
         return cls(meta, outcomes)
 
@@ -205,6 +213,16 @@ def render_report(run: EvalRun, items: Sequence[GoldenItem] | None = None) -> st
         lines.append("no metrics computed — supply the validated gold items to score")
     else:
         lines.extend(_score_lines(run, items))
+    latencies = sorted(
+        r.outcome.latency_ms for r in run.results if r.outcome.latency_ms is not None
+    )
+    costs = [r.outcome.cost_usd for r in run.results if r.outcome.cost_usd is not None]
+    if latencies:
+        p95 = latencies[ceil(0.95 * len(latencies)) - 1]
+        lines.append(f"recorded latency p95={p95} ms (n={len(latencies)})")
+    if costs:
+        average = sum(costs, Decimal("0")) / len(costs)
+        lines.append(f"mean estimated model cost=${average:f} USD (n={len(costs)})")
     return "\n".join(lines) + "\n"
 
 
@@ -218,6 +236,7 @@ def _score_lines(run: EvalRun, items: Sequence[GoldenItem]) -> list[str]:
 
     numeric_hits = numeric_total = 0
     citation_hits = citation_total = 0
+    recall_hits = recall_total = 0
     abstention_hits = abstention_total = 0
     for result in run.results:
         outcome = result.outcome
@@ -238,11 +257,17 @@ def _score_lines(run: EvalRun, items: Sequence[GoldenItem]) -> list[str]:
         citations = {
             (source.accession, source.section_key) for source in outcome.citations
         }
+        if item.accession is not None:
+            recall_total += 1
+            recall_hits += int(
+                any(accession == item.accession for accession, _ in citations)
+            )
         citation_total += len(citations)
         citation_hits += sum(accession == item.accession for accession, _ in citations)
 
     return [
         f"numeric exactness={numeric_hits}/{numeric_total}",
         f"filing citation precision={citation_hits}/{citation_total}",
+        f"filing citation recall={recall_hits}/{recall_total}",
         f"correct abstention={abstention_hits}/{abstention_total}",
     ]

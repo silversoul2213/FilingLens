@@ -268,6 +268,9 @@ export function AskWorkspace() {
                 state.outcome.meta.output_tokens !== null
                   ? ` · ${state.outcome.meta.input_tokens + state.outcome.meta.output_tokens} tokens`
                   : ""}
+                {state.outcome.meta.cost_usd && state.outcome.meta.model
+                  ? ` · $${state.outcome.meta.cost_usd} estimated`
+                  : ""}
               </p>
             </section>
             {sourceIndex !== null && state.outcome.status === "answered" && (

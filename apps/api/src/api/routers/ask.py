@@ -99,6 +99,11 @@ class AskMetaOut(BaseModel):
     latency_ms: int
     input_tokens: int | None
     output_tokens: int | None
+    cost_usd: Decimal | None = None
+
+    @field_serializer("cost_usd", when_used="json")
+    def _plain_cost(self, value: Decimal | None) -> str | None:
+        return format(value, "f") if value is not None else None
 
 
 class AskResponse(BaseModel):
@@ -145,6 +150,7 @@ def _to_response(outcome: AskOutcome) -> AskResponse:
             latency_ms=outcome.meta.latency_ms,
             input_tokens=outcome.meta.input_tokens,
             output_tokens=outcome.meta.output_tokens,
+            cost_usd=outcome.meta.cost_usd,
         ),
     )
 

@@ -12,6 +12,7 @@ from __future__ import annotations
 import hashlib
 import time
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Protocol, runtime_checkable
 
 import structlog
@@ -27,6 +28,7 @@ from agents.synthesizer import (
     AnswerModelUpstreamError,
 )
 from api.errors import ModelUnavailableError, UpstreamModelError
+from common.cost import estimate_model_cost
 from common.retrieval_types import RetrievedChunk, SearchFilters
 
 logger = structlog.get_logger()
@@ -56,6 +58,7 @@ class AskMeta:
     input_tokens: int | None
     output_tokens: int | None
     prompt_hash: str | None = None
+    cost_usd: Decimal | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,6 +103,7 @@ class AnswerService:
                 )
             filters = scope.filters
         chunks = await self._retriever.retrieve(question, filters, self._top_k)
+        retrieval_ms = _elapsed_ms(started)
 
         if not chunks:
             # Abstain before spending a model call — there is nothing to cite.
@@ -107,6 +111,7 @@ class AnswerService:
 
         context = build_context(chunks, max_chunks=self._max_context_chunks)
         system = load_prompt("answer_v2" if self._verifier is not None else "answer_v1")
+        model_started = time.perf_counter()
         try:
             reply = await self._model.generate(
                 system=system, user=render_user_message(context, question)
@@ -121,6 +126,8 @@ class AnswerService:
                 "Answer model is temporarily unavailable; retry shortly"
             ) from exc
 
+        synthesis_ms = _elapsed_ms(model_started)
+        verification_started = time.perf_counter()
         result = resolve_answer(
             reply.text, context.by_tag, require_complete=scope is not None
         )
@@ -132,6 +139,9 @@ class AnswerService:
             input_tokens=reply.input_tokens,
             output_tokens=reply.output_tokens,
             prompt_hash=prompt_hash(system),
+            cost_usd=estimate_model_cost(
+                reply.model, reply.input_tokens, reply.output_tokens
+            ),
         )
         logger.info(
             "ask_completed",
@@ -142,6 +152,11 @@ class AnswerService:
             input_tokens=reply.input_tokens,
             output_tokens=reply.output_tokens,
             question_sha256=_question_fingerprint(question),
+            latency_ms=meta.latency_ms,
+            retrieval_ms=retrieval_ms,
+            synthesis_ms=synthesis_ms,
+            verification_ms=_elapsed_ms(verification_started),
+            cost_usd=format(meta.cost_usd, "f") if meta.cost_usd is not None else None,
             chunks=len(chunks),
             claims=len(result.claims),
         )
@@ -164,5 +179,5 @@ def _abstain_without_model(
     )
     return AskOutcome(
         AnswerResult("abstained", None, (), (), reason),
-        AskMeta(None, _elapsed_ms(started), None, None),
+        AskMeta(None, _elapsed_ms(started), None, None, cost_usd=Decimal("0")),
     )

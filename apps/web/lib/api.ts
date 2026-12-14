@@ -59,6 +59,10 @@ const AskMetaSchema = z.object({
   latency_ms: z.number().int().nonnegative(),
   input_tokens: z.number().int().nonnegative().nullable(),
   output_tokens: z.number().int().nonnegative().nullable(),
+  cost_usd: z
+    .string()
+    .regex(/^\d+(?:\.\d+)?$/)
+    .nullish(),
 });
 
 const AskOutcomeSchema = z
