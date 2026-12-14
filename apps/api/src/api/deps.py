@@ -104,7 +104,7 @@ def get_retriever(
         build_sync_pipeline(
             sync_sm,
             make_searcher=make_searcher,
-            get_reranker=_reranker,
+            get_reranker=_reranker if settings.answer_rerank_enabled else None,
             candidate_k=settings.answer_candidate_k,
             rerank_candidate_k=settings.answer_rerank_candidate_k,
         )
@@ -136,7 +136,7 @@ def get_fact_reader(
     session_factory: Annotated[
         async_sessionmaker[AsyncSession], Depends(get_sessionmaker)
     ],
-) -> FactReader:
+) -> SqlFactReader:
     return SqlFactReader(session_factory)
 
 

@@ -210,6 +210,22 @@ async def test_searcher_gets_candidate_k_and_reranker_the_final_k() -> None:
     assert reranker.calls == [("q", 8)]
 
 
+async def test_pipeline_can_return_ranked_hybrid_results_without_reranking() -> None:
+    chunks = [_rc(), _rc()]
+    searcher = ThreadRecordingSearcher(chunks)
+    pipeline = build_sync_pipeline(
+        RecordingSessionFactory(),
+        make_searcher=lambda session: searcher,
+        get_reranker=None,
+        candidate_k=50,
+    )
+
+    result = await ThreadpoolRetriever(pipeline).retrieve("q", SearchFilters(), 1)
+
+    assert result == chunks[:1]
+    assert result[0] is chunks[0]
+
+
 async def test_empty_search_skips_reranking_and_returns_empty() -> None:
     searcher = ThreadRecordingSearcher([])
     reranker = ThreadRecordingReranker()

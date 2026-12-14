@@ -139,7 +139,11 @@ def main() -> None:
 
     settings = get_settings()
     candidate_k = args.candidate_k or settings.answer_candidate_k
-    rerank_k = args.rerank_k or candidate_k
+    rerank_k = (
+        args.rerank_k
+        if args.rerank_k is not None
+        else min(candidate_k, max(10, settings.answer_rerank_candidate_k))
+    )
     if candidate_k < 10 or not 10 <= rerank_k <= candidate_k:
         parser.error("Candidate counts must satisfy 10 <= rerank-k <= candidate-k")
     if args.torch_threads is not None:

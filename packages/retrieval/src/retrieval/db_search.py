@@ -15,6 +15,7 @@ so ``retrieval`` keeps no dependency on ``ingestion``.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from typing import Any
 
@@ -33,6 +34,9 @@ _CHUNK_COLUMNS = (
 
 # SearchFilters attributes that map 1:1 to a ``chunks`` column of the same name.
 _FILTER_FIELDS = ("ticker", "form_type", "fiscal_year", "section_key")
+_WEBSEARCH_OPERATOR = re.compile(r'"|\bor\b|(?<!\w)-(?=\w)', re.IGNORECASE)
+_TERM = re.compile(r"[^\W_]+")
+_RELAXED_TERM_LIMIT = 32
 
 
 def _vector_literal(vec: Sequence[float]) -> str:
@@ -105,18 +109,39 @@ class DbHybridSearcher:
         return [_row_to_chunk(dict(row)) for row in rows]
 
     def search_lexical(self, query: str, filters: SearchFilters) -> list[Chunk]:
+        strict = self._lexical(query, filters, normalization=0)
+        if (
+            strict
+            or filters.ticker is None
+            or filters.fiscal_year is None
+            or filters.form_type is None
+            or _WEBSEARCH_OPERATOR.search(query)
+        ):
+            return strict
+
+        # Long natural-language questions often contain words absent from the text.
+        # Search individual terms only within an already narrowed filing scope.
+        terms = list(dict.fromkeys(_TERM.findall(query.casefold())))
+        if not 2 <= len(terms) <= _RELAXED_TERM_LIMIT:
+            return strict
+        return self._lexical(" OR ".join(terms), filters, normalization=2)
+
+    def _lexical(
+        self, query: str, filters: SearchFilters, *, normalization: int
+    ) -> list[Chunk]:
         filter_sql, filter_params = _filter_clause(filters)
         sql = text(
             f"SELECT {_CHUNK_COLUMNS} FROM chunks "
             "WHERE tsv @@ websearch_to_tsquery('english', :q)"
             f"{filter_sql} "
-            "ORDER BY ts_rank_cd(tsv, websearch_to_tsquery('english', :q)) DESC, "
-            "chunk_id "
+            "ORDER BY ts_rank_cd(tsv, websearch_to_tsquery('english', :q), :norm) "
+            "DESC, chunk_id "
             "LIMIT :cand"
         )
         params: dict[str, object] = {
             **filter_params,
             "q": query,
+            "norm": normalization,
             "cand": self._candidate_k,
         }
         rows = self._session.execute(sql, params).mappings()

@@ -71,10 +71,11 @@ class Settings(BaseSettings):
     # a stray repr/log shows '**********', never the key.
     anthropic_api_key: SecretStr | None = None
     answer_model: str = "claude-haiku-4-5"
-    # candidate_k chunks come back from hybrid search; the cross-encoder keeps
-    # top_k; at most max_context_chunks are rendered into the prompt.
+    # Hybrid search returns candidate_k chunks. Optional reranking reorders its
+    # top candidates before top_k and max_context_chunks bound the answer prompt.
     answer_top_k: int = 8
     answer_candidate_k: int = 50
+    answer_rerank_enabled: bool = False
     answer_rerank_candidate_k: int = Field(default=20, ge=1)
     answer_max_tokens: int = 1024
     answer_max_context_chunks: int = 8

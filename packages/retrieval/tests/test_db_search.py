@@ -194,3 +194,26 @@ def test_dense_leg_orders_by_cosine_similarity(
 def test_nonpositive_k_raises(db_searcher: DbHybridSearcher) -> None:
     with pytest.raises(ValueError):
         db_searcher.search("revenue", SearchFilters(), 0)
+
+
+def test_lexical_fallback_requires_a_filing_scope(
+    db_searcher: DbHybridSearcher,
+) -> None:
+    query = "Azure unmatchedword"
+    assert db_searcher.search_lexical(query, SearchFilters(ticker="MSFT")) == []
+
+    scope = SearchFilters(
+        ticker="MSFT", form_type="10-Q", fiscal_year=2023, section_key="item_2"
+    )
+    result = db_searcher.search_lexical(query, scope)
+    assert {chunk.chunk_id for chunk in result} == {"c0017"}
+
+
+def test_lexical_fallback_preserves_explicit_phrase(
+    db_searcher: DbHybridSearcher,
+) -> None:
+    scope = SearchFilters(
+        ticker="MSFT", form_type="10-Q", fiscal_year=2023, section_key="item_2"
+    )
+
+    assert db_searcher.search_lexical('"Azure unmatchedword"', scope) == []

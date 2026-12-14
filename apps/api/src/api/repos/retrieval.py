@@ -44,7 +44,7 @@ def build_sync_pipeline(
     session_factory: SessionFactory,
     *,
     make_searcher: MakeSearcher,
-    get_reranker: GetReranker,
+    get_reranker: GetReranker | None,
     candidate_k: int,
     rerank_candidate_k: int | None = None,
 ) -> SyncRetrievePipeline:
@@ -59,8 +59,8 @@ def build_sync_pipeline(
     def pipeline(query: str, filters: SearchFilters, k: int) -> list[RetrievedChunk]:
         with session_factory() as session:
             candidates = make_searcher(session).search(query, filters, candidate_k)
-        if not candidates:
-            return []
+        if not candidates or get_reranker is None:
+            return candidates[:k]
         rerank_input = (
             candidates[: max(k, rerank_candidate_k)]
             if rerank_candidate_k is not None

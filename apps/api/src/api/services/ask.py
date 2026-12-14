@@ -1,4 +1,4 @@
-"""Fast-path /ask use-case: retrieve → rerank → cited synthesis → abstain.
+"""Fast-path /ask use-case: retrieve → cited synthesis → verification.
 
 The service depends only on seams (``Retriever``, ``AnswerModel``) so every
 unit test runs offline. Abstention is a *successful* outcome; only model
@@ -36,7 +36,7 @@ logger = structlog.get_logger()
 
 @runtime_checkable
 class Retriever(Protocol):
-    """Async seam over retrieve+rerank; production offloads to a threadpool."""
+    """Async seam over retrieval; production offloads to a threadpool."""
 
     async def retrieve(
         self, query: str, filters: SearchFilters, k: int
