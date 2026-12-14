@@ -260,7 +260,8 @@ def _score_lines(run: EvalRun, items: Sequence[GoldenItem]) -> list[str]:
         if item.accession is not None:
             recall_total += 1
             recall_hits += int(
-                any(accession == item.accession for accession, _ in citations)
+                not outcome.abstained
+                and any(accession == item.accession for accession, _ in citations)
             )
         citation_total += len(citations)
         citation_hits += sum(accession == item.accession for accession, _ in citations)

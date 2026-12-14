@@ -1,6 +1,6 @@
 # FilingLens — task runner. Every target promised in CLAUDE.md is present.
 .PHONY: setup dev test-fast test test-api test-web e2e e2e-live lint typecheck \
-        eval eval-corpus eval-ingestion eval-full gate api-types record-cassettes migrate backfill
+        eval eval-corpus eval-ingestion eval-retrieval eval-full gate api-types record-cassettes migrate backfill
 
 GOLDEN ?= packages/evals/golden/golden_v1.jsonl
 REPLAY ?= data/evals/replay.jsonl
@@ -83,7 +83,7 @@ typecheck:
 	[ -z "$$dirs" ] || uv run mypy $$dirs
 
 eval:
-	uv run --locked python -m evals run --golden "$(GOLDEN)" --replay "$(REPLAY)"
+	uv run --locked python -m evals run --golden "$(GOLDEN)" --replay "$(REPLAY)" $(EVAL_ARGS)
 
 # Requires the Phase 1 corpus and the two FY2026 quarterly demo fixtures in Postgres.
 eval-ingestion:
@@ -91,6 +91,9 @@ eval-ingestion:
 
 eval-corpus:
 	HF_HUB_OFFLINE=1 uv run --locked --group models python scripts/eval_sec_fixtures.py
+
+eval-retrieval:
+	HF_HUB_OFFLINE=1 uv run --locked --group models python scripts/eval_retrieval.py $(ARGS)
 
 eval-full: record-cassettes
 	$(MAKE) eval GOLDEN="$(GOLDEN)" REPLAY="$(REPLAY)"
@@ -113,7 +116,7 @@ api-types:
 
 record-cassettes:
 	mkdir -p "$$(dirname "$(REPLAY)")"
-	uv run --locked python -m evals record --golden "$(GOLDEN)" --out "$(REPLAY)"
+	uv run --locked python -m evals record --golden "$(GOLDEN)" --out "$(REPLAY)" $(EVAL_ARGS)
 
 # Apply DB migrations. Track A owns the schema; Alembic config lives in apps/api
 # (env.py imports ingestion.models.Base). Needs Postgres up (`make dev`).

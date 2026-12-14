@@ -97,6 +97,7 @@ def get_retriever(
             make_searcher=make_searcher,
             get_reranker=_reranker,
             candidate_k=settings.answer_candidate_k,
+            rerank_candidate_k=settings.answer_rerank_candidate_k,
         )
     )
 

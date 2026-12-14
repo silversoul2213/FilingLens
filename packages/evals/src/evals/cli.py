@@ -7,6 +7,7 @@ outcomes. Use ``record`` to capture results from a running API on demand.
 
 import argparse
 import asyncio
+import random
 import subprocess
 import sys
 from collections import Counter
@@ -18,7 +19,7 @@ from pydantic import ValidationError
 
 from common.config import get_settings
 from evals.corpus import fetch_corpus_accessions
-from evals.golden import GoldenValidationError, verify_accessions_in_corpus
+from evals.golden import GoldenItem, GoldenValidationError, verify_accessions_in_corpus
 from evals.loader import load_golden
 from evals.recording import record_answers
 from evals.runner import ReplayAnswerer, ReplayError, render_report, run_golden
@@ -63,8 +64,20 @@ def _cmd_validate(args: argparse.Namespace) -> int:
     return 0
 
 
-def _cmd_run(args: argparse.Namespace) -> int:
+def _selected_items(args: argparse.Namespace) -> list[GoldenItem]:
     items = load_golden(Path(args.golden))
+    if args.subset is None:
+        return items
+    if not 1 <= args.subset <= len(items):
+        raise ReplayError(
+            f"cannot select {args.subset} items from {len(items)} references"
+        )
+    indices = sorted(random.Random(args.seed).sample(range(len(items)), args.subset))
+    return [items[index] for index in indices]
+
+
+def _cmd_run(args: argparse.Namespace) -> int:
+    items = _selected_items(args)
     answerer = ReplayAnswerer.from_jsonl(Path(args.replay))
     run = asyncio.run(
         run_golden(
@@ -115,12 +128,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     record.add_argument("--out", required=True, help="new replay JSONL file")
     record.add_argument("--api-url", default="http://localhost:8000/ask")
 
+    for command in (run, record):
+        command.add_argument(
+            "--subset", type=int, help="number of reference items to select"
+        )
+        command.add_argument(
+            "--seed", type=int, default=0, help="seed for subset selection"
+        )
+
     args = parser.parse_args(argv)
     try:
         if args.command == "validate":
             return _cmd_validate(args)
         if args.command == "record":
-            items = load_golden(Path(args.golden))
+            items = _selected_items(args)
             record_answers(items, args.api_url, Path(args.out))
             print(f"Recorded n={len(items)} to {args.out}")
             return 0

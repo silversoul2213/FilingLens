@@ -8,7 +8,7 @@ confusing runtime error deep in a request.
 
 from functools import lru_cache
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -75,6 +75,7 @@ class Settings(BaseSettings):
     # top_k; at most max_context_chunks are rendered into the prompt.
     answer_top_k: int = 8
     answer_candidate_k: int = 50
+    answer_rerank_candidate_k: int = Field(default=20, ge=1)
     answer_max_tokens: int = 1024
     answer_max_context_chunks: int = 8
 

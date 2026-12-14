@@ -46,6 +46,7 @@ def build_sync_pipeline(
     make_searcher: MakeSearcher,
     get_reranker: GetReranker,
     candidate_k: int,
+    rerank_candidate_k: int | None = None,
 ) -> SyncRetrievePipeline:
     """Compose search + rerank as one sync callable for the worker thread.
 
@@ -60,6 +61,11 @@ def build_sync_pipeline(
             candidates = make_searcher(session).search(query, filters, candidate_k)
         if not candidates:
             return []
-        return get_reranker().rerank(query, candidates, k)
+        rerank_input = (
+            candidates[: max(k, rerank_candidate_k)]
+            if rerank_candidate_k is not None
+            else candidates
+        )
+        return get_reranker().rerank(query, rerank_input, k)
 
     return pipeline

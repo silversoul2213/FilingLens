@@ -153,6 +153,15 @@ class Chunk(Base):
             postgresql_ops={"embedding": "vector_cosine_ops"},
         ),
         Index("ix_chunks_tsv_gin", "tsv", postgresql_using="gin"),
+        Index(
+            "ix_chunks_filing_scope",
+            "ticker",
+            "fiscal_year",
+            "form_type",
+            "section_key",
+        ),
+        Index("ix_chunks_filing_id", "filing_id"),
+        Index("ix_chunks_section_id", "section_id"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
