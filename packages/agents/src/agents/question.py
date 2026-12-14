@@ -13,6 +13,26 @@ _COMPANY_NAMES = {
     "NVDA": r"nvidia(?: corporation)?|nvda",
     "GOOGL": r"alphabet(?: inc\.?)?|google|googl|goog",
     "META": r"meta(?: platforms(?: inc\.?)?)?",
+    "ADBE": r"adobe(?: inc\.?)?|adbe",
+    "ADI": r"analog devices(?: inc\.?)?|adi",
+    "AMAT": r"applied materials(?: inc\.?)?|amat",
+    "AMD": r"advanced micro devices(?: inc\.?)?|amd",
+    "AMZN": r"amazon(?:\.com)?(?: inc\.?)?|amzn",
+    "AVGO": r"broadcom(?: inc\.?)?|avgo",
+    "CRM": r"salesforce(?: inc\.?)?|crm",
+    "CSCO": r"cisco(?: systems(?: inc\.?)?)?|csco",
+    "IBM": r"international business machines(?: corporation)?|ibm",
+    "INTC": r"intel(?: corporation)?|intc",
+    "INTU": r"intuit(?: inc\.?)?|intu",
+    "KLAC": r"kla(?: corporation)?|klac",
+    "LRCX": r"lam research(?: corporation)?|lrcx",
+    "MU": r"micron(?: technology(?: inc\.?)?)?|(?-i:MU)",
+    "NOW": r"servicenow(?: inc\.?)?|(?-i:NOW)",
+    "ORCL": r"oracle(?: corporation)?|orcl",
+    "PANW": r"palo alto networks(?: inc\.?)?|panw",
+    "QCOM": r"qualcomm(?: incorporated)?|qcom",
+    "SNPS": r"synopsys(?: inc\.?)?|snps",
+    "TXN": r"texas instruments(?: incorporated)?|txn",
 }
 _METRIC_NAMES = {
     "revenue": r"revenues?|net sales",
@@ -57,6 +77,7 @@ _LOOKUP_WORDS = frozenset(
         "its",
         "me",
         "much",
+        "now",
         "of",
         "on",
         "please",
@@ -100,16 +121,17 @@ def _mentions(text: str, names: dict[str, str]) -> tuple[set[str], str]:
     matches: set[str] = set()
     for name, variants in names.items():
         pattern = rf"\b(?:{variants})(?:'s)?\b"
-        text, count = re.subn(pattern, " ", text)
+        text, count = re.subn(pattern, " ", text, flags=re.IGNORECASE)
         if count:
             matches.add(name)
     return matches, text
 
 
 def scope_question(question: str, filters: SearchFilters) -> QuestionScope:
-    text = question.lower().replace("’", "'")
-    companies, without_companies = _mentions(text, _COMPANY_NAMES)
-    metrics, remaining = _mentions(without_companies, _METRIC_NAMES)
+    apostrophes = question.replace("’", "'")
+    companies, without_companies = _mentions(apostrophes, _COMPANY_NAMES)
+    metrics, remaining = _mentions(without_companies.lower(), _METRIC_NAMES)
+    text = apostrophes.lower()
     years = {int(fiscal_year) for fiscal_year in _FISCAL_YEAR.findall(text)}
     explicit_ticker = next(iter(companies)) if len(companies) == 1 else None
     explicit_year = next(iter(years)) if len(years) == 1 else None

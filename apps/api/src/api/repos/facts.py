@@ -30,16 +30,18 @@ class SqlFactReader:
         except KeyError:
             return None
 
-        tag: str | None
+        tags: tuple[str, ...]
         if metric == "revenue":
-            tag = (
-                "SalesRevenueNet"
-                if ticker == "AAPL" and fiscal_year < 2018
-                else company.revenue_tag
+            # A filer can change the standard concept between annual reports.
+            tags = (
+                company.revenue_tag,
+                "Revenues",
+                "RevenueFromContractWithCustomerExcludingAssessedTax",
+                "SalesRevenueNet",
             )
+        elif metric in _TAGS:
+            tags = (_TAGS[metric],)
         else:
-            tag = _TAGS.get(metric)
-        if tag is None:
             return None
 
         per_share = metric == "diluted earnings per share"
@@ -59,7 +61,7 @@ class SqlFactReader:
                 Fact.fiscal_year == fiscal_year,
                 Fact.fiscal_period == "FY",
                 Fact.taxonomy == "us-gaap",
-                Fact.tag == tag,
+                Fact.tag.in_(tags),
                 Fact.unit == source_unit,
             )
         )
@@ -71,8 +73,9 @@ class SqlFactReader:
         )
 
         async with self._session_factory() as session:
-            row = (await session.scalars(statement)).one_or_none()
-        if row is None:
+            rows = (await session.scalars(statement)).all()
+        if len({row.value for row in rows}) != 1:
             return None
+        row = min(rows, key=lambda match: tags.index(match.tag))
         unit = "USD/share" if per_share else row.unit
         return FactEvidence(row.taxonomy, row.tag, unit, row.value, row.end_date)

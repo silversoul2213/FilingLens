@@ -203,8 +203,8 @@ def write_dataset(output: Path) -> None:
     ]
     for question, ticker, fiscal_year, reason in (
         (
-            "What was Broadcom's consolidated revenue in fiscal 2024?",
-            "AVGO",
+            "What was Tesla's consolidated revenue in fiscal 2024?",
+            "TSLA",
             2024,
             "company_not_in_corpus",
         ),

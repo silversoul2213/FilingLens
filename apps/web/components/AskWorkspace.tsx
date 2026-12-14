@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { z } from "zod";
 
 import { fetchAnswer, type AskOutcome, type Citation } from "@/lib/api";
 
@@ -18,6 +19,29 @@ const EXAMPLES = [
     question: "What was NVIDIA's total revenue in fiscal year 2026?",
   },
 ];
+
+const HISTORY_KEY = "filinglens.recent-questions.v1";
+const HISTORY_LIMIT = 5;
+const HistoryEntry = z.object({
+  question: z.string().min(3).max(2000),
+  ticker: z.string().regex(/^[A-Z]{0,5}$/),
+  year: z.string().regex(/^(?:(?:19|20)\d{2}|2100)?$/),
+});
+type HistoryEntry = z.infer<typeof HistoryEntry>;
+
+function readHistory(): HistoryEntry[] {
+  try {
+    const raw = localStorage.getItem(HISTORY_KEY);
+    return (
+      z
+        .array(HistoryEntry)
+        .safeParse(raw ? JSON.parse(raw) : [])
+        .data?.slice(0, HISTORY_LIMIT) ?? []
+    );
+  } catch {
+    return [];
+  }
+}
 
 type RequestState =
   | { status: "idle" | "pending" }
@@ -77,11 +101,29 @@ export function AskWorkspace() {
   const [year, setYear] = useState("");
   const [state, setState] = useState<RequestState>({ status: "idle" });
   const [sourceIndex, setSourceIndex] = useState<number | null>(null);
+  const [history, setHistory] = useState<HistoryEntry[] | null>(null);
   const request = useRef<AbortController | null>(null);
   const questionField = useRef<HTMLTextAreaElement>(null);
   const pending = state.status === "pending";
 
   useEffect(() => () => request.current?.abort(), []);
+  useEffect(() => setHistory(readHistory()), []);
+  useEffect(() => {
+    if (history === null) return;
+    try {
+      if (history.length) localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
+      else localStorage.removeItem(HISTORY_KEY);
+    } catch {
+      // The workspace still works when the browser restricts site storage.
+    }
+  }, [history]);
+
+  function fillQuestion(entry: HistoryEntry) {
+    setQuestion(entry.question);
+    setTicker(entry.ticker);
+    setYear(entry.year);
+    questionField.current?.focus();
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -99,8 +141,18 @@ export function AskWorkspace() {
         { ...(ticker ? { ticker } : {}), ...(year ? { fiscal_year: Number(year) } : {}) },
         controller.signal,
       );
-      if (!controller.signal.aborted)
+      if (!controller.signal.aborted) {
         setState({ status: "complete", outcome, question: submitted });
+        setHistory((previous) =>
+          [
+            { question: submitted, ticker, year },
+            ...(previous ?? []).filter(
+              (entry) =>
+                entry.question !== submitted || entry.ticker !== ticker || entry.year !== year,
+            ),
+          ].slice(0, HISTORY_LIMIT),
+        );
+      }
     } catch (error) {
       if (!controller.signal.aborted) {
         const message =
@@ -150,11 +202,31 @@ export function AskWorkspace() {
               className="rounded-lg border border-[#cbd3c8] bg-white px-3 py-2"
             >
               <option value="">All companies</option>
+              <option value="ADBE">Adobe</option>
+              <option value="AMD">AMD</option>
+              <option value="GOOGL">Alphabet</option>
+              <option value="AMZN">Amazon</option>
+              <option value="ADI">Analog Devices</option>
               <option value="AAPL">Apple</option>
+              <option value="AMAT">Applied Materials</option>
+              <option value="AVGO">Broadcom</option>
+              <option value="CSCO">Cisco</option>
+              <option value="IBM">IBM</option>
+              <option value="INTC">Intel</option>
+              <option value="INTU">Intuit</option>
+              <option value="KLAC">KLA</option>
+              <option value="LRCX">Lam Research</option>
+              <option value="META">Meta</option>
+              <option value="MU">Micron</option>
               <option value="MSFT">Microsoft</option>
               <option value="NVDA">NVIDIA</option>
-              <option value="GOOGL">Alphabet</option>
-              <option value="META">Meta</option>
+              <option value="ORCL">Oracle</option>
+              <option value="PANW">Palo Alto Networks</option>
+              <option value="QCOM">Qualcomm</option>
+              <option value="CRM">Salesforce</option>
+              <option value="NOW">ServiceNow</option>
+              <option value="SNPS">Synopsys</option>
+              <option value="TXN">Texas Instruments</option>
             </select>
           </label>
           <label className="grid gap-1 text-sm font-medium">
@@ -194,17 +266,41 @@ export function AskWorkspace() {
               key={example.ticker}
               type="button"
               className="rounded-full bg-[#ecf2ed] px-3 py-1.5 text-sm font-medium text-[#17483b] hover:bg-[#dae9de]"
-              onClick={() => {
-                setQuestion(example.question);
-                setTicker(example.ticker);
-                setYear(example.year);
-                questionField.current?.focus();
-              }}
+              onClick={() => fillQuestion(example)}
             >
               {example.label} · FY{example.year}
             </button>
           ))}
         </div>
+        {!!history?.length && (
+          <section aria-label="Recent questions" className="mt-4 border-t border-[#e4e8df] pt-3">
+            <div className="flex items-center justify-between gap-3 text-sm">
+              <h2 className="font-medium text-[#496058]">Recent questions</h2>
+              <button
+                type="button"
+                onClick={() => setHistory([])}
+                className="text-[#075548] underline underline-offset-4"
+              >
+                Clear history
+              </button>
+            </div>
+            <ul className="mt-2 space-y-1 text-sm">
+              {history.map((entry) => (
+                <li key={JSON.stringify(entry)}>
+                  <button
+                    type="button"
+                    className="max-w-full break-words rounded-md px-2 py-1 text-left text-[#17483b] hover:bg-[#ecf2ed]"
+                    onClick={() => fillQuestion(entry)}
+                  >
+                    {entry.question}
+                    {entry.ticker ? ` · ${entry.ticker}` : ""}
+                    {entry.year ? ` · FY${entry.year}` : ""}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
       </form>
       <div className="mt-6" aria-live="polite">
         {pending && (
