@@ -39,7 +39,7 @@ This status table is the honest core of the README. It maps directly to the sing
 | Phase  | Name                                            | Status         | Notes                                                                                                                                 |
 | ------ | ----------------------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | **0**  | Foundations & walking skeleton                  | ✅ **Built**   | Gate passed 2026-07-08 (`phase-0-complete`). CI green on PR #1; qa-gatekeeper + code-reviewer PASS. One request flows web → API → DB. |
-| **1**  | EDGAR ingestion & parsing                       | 🟡 In progress | The 25-issuer corpus covers FY2023–FY2025. The formal section and fact samples are pending.                                           |
+| **1**  | EDGAR ingestion & parsing                       | 🟡 In progress | The 25-issuer corpus covers FY2023–FY2025. Section and fact samples meet their targets. Independent review is pending.                |
 | **2**  | Chunking, indexing, hybrid retrieval + reranker | 🟡 In progress | pgvector, FTS, BGE embeddings, RRF fusion, and cross-encoder reranking run against the local index.                                   |
 | **3**  | Golden QA dataset, eval harness, tracing        | 🟡 In progress | Draft questions, validation, recording, and replay scores. Gold answers and tracing are pending.                                      |
 | **4**  | Fast path with the cited ask API                | 🟡 In progress | JSON and SSE endpoints run a versioned answer prompt and return filing citations or abstention.                                       |
@@ -384,6 +384,10 @@ Repeat backfills reuse existing sections. Use `--rebuild-sections` to apply a
 parser update to a previously indexed filing.
 
 ## Evaluation
+
+Run `make eval-ingestion` with the Phase 1 corpus and FY2026 quarterly demo data
+to score the labeled section boundaries and source fact sample.
+See the [ingestion references](packages/ingestion/tests/fixtures/phase1/README.md).
 
 Run `make eval-corpus` against the seeded PostgreSQL database and cached retrieval
 models. It checks eight public SEC fixture cases across all five issuers, reports exact

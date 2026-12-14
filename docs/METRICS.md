@@ -18,7 +18,7 @@ This file is the single source of truth for progress. Rules:
 | Phase | Name | Gate passed | Tag | Notes |
 |---|---|---|---|---|
 | 0 | Foundations & walking skeleton | ✅ 2026-07-08 | `phase-0-complete` | CI green on PR #1; qa-gatekeeper + code-reviewer PASS; W1 (request-id on 500s) fixed in-gate |
-| 1 | EDGAR ingestion & parsing | — | — | |
+| 1 | EDGAR ingestion & parsing | — | — | Local data and quality checks complete. Independent review pending. |
 | 2 | Chunk, index, hybrid retrieval | — | — | |
 | 3 | Golden dataset & eval harness | — | — | |
 | 4 | Fast path + /ask API | — | — | |
@@ -65,6 +65,9 @@ Append rows as metrics are measured. Never overwrite history — add a new row.
 | 2026-12-14 | 1 | Filing coverage and chunk offsets for FY2023–FY2025 | Every expected original has period facts and searchable sections | 300/300 filings, 35,534/35,534 chunks with correct offsets | 25 issuers, 75 annual and 225 quarterly filings | live DB, SEC submissions | Matched accessions and fiscal dates using the reporting intervals between annual filings. The first pass took 25 min 59 s with the SEC cache primed during source checks and the five-issuer seed already present. A second pass repaired 21 filings in 10 min 14 s. No overlapping section spans were found. |
 | 2026-12-14 | 1 | Cached rerun of both filing forms | Idempotent | Zero filings, facts, sections, chunks, or amendment records added | 25 issuers per form | live DB, cached SEC documents | Annual took 80.71 s while checks also ran. Quarterly took 33.54 s. The SEC submissions reconciliation still found all 300 accessions after the rerun. |
 | 2026-12-14 | 1–2, 8 | Annual fixture rerun on the 25-issuer index | Preserve retrieval evidence and verifier acceptance | 8/8 ledger, 8/8 figure and accession in top 8, 8/8 known-correct claims accepted | 8 annual questions, 5 sprint issuers | real retrieval, constructed claims | Standalone run after backfill and tests. Retrieval p50 11.74 s and p95 23.99 s including cold startup. This measures the sprint query set against the larger index. |
+| 2026-12-14 | 1 | Labeled section accuracy | ≥ 95% on ≥ 50 sections across ≥ 10 filings | 60/60 (100%) | 10 filings across 7 issuers | live DB, cached SEC filings | Exact starts, ends, and normalized text hashes derived from the issuers' linked contents. The current parser also matched all 60 on the cached source documents. |
+| 2026-12-14 | 1 | Financial statement fact sample | ≥ 98% on ≥ 40 hand-checked values | 47/47 (100%) | 47 values across 2 issuers and 3 filings | live DB, SEC financial statements | Compared transcribed amount, unit, period and accession. The sample includes annual durations, instants, negative values, EPS, shares, standalone quarterly revenue, and year-to-date revenue. |
+| 2026-12-14 | 1 | SEC request rate verification | ≤ 10 in any rolling second | Peak 4 requests/s, 25/25 HTTP 200 | 25 issuer submissions requests | live SEC | Measured request starts through EdgarClient during a fresh submissions read across the 25 issuers. |
 
 ## Gate reports
 
@@ -75,6 +78,22 @@ Append rows as metrics are measured. Never overwrite history — add a new row.
 - **Subagents:** qa-gatekeeper **PASS** (full phase diff `2358038..HEAD`) · code-reviewer **APPROVED** (full phase diff + focused re-review of the W1 fix). eval-auditor **n/a** (Phase 0 touched no evals/prompts/thresholds).
 - **In-gate fix (W1):** code-reviewer found request-id was lost on the unhandled-500 path (envelope + log + `x-request-id` header all null) — a real defect in the "request-id middleware" deliverable, latent while `/health` is total. Fixed via TDD in the gate (test `5d66bfb`, fix `2f92476`): id stashed on the ASGI scope + echoed by the envelope; re-verified APPROVED.
 - **Changelog:** none — no threshold weakened, no test deleted/skipped.
+
+### Phase 1 — local checks passed 2026-12-14 · independent review pending
+
+- `make gate` passed lint, strict type checking and 411 tests at 92.87% coverage.
+- `make eval-ingestion` passed 60/60 labeled sections across ten filings and
+  47/47 transcribed XBRL facts across Apple and Microsoft.
+- The SEC submissions reconciliation found all 300 expected filings in the
+  25-issuer FY2023–FY2025 corpus. The backfill and repair took 36 min 13 s with a
+  primed SEC cache and the existing five-issuer data. Both cached repeats inserted
+  zero rows.
+- The final parser reprocessed all 300 cached filings in 136.9 s. All 3,765
+  extracted spans were ordered, non-overlapping, and matched their source slices.
+- The 25-request submissions check peaked at four starts in a rolling second and
+  received HTTP 200 for every request.
+- The current phase and release tag await the independent QA and code review
+  required by the phase gate.
 
 ## Baselines (measured once, kept for the README)
 

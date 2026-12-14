@@ -19,18 +19,17 @@ and sample sizes are in [the scoreboard](docs/METRICS.md).
 
 | Order | Work to execute | Evidence needed to close it |
 |---|---|---|
-| 1 · Ingestion (Phase 1) | Annual and quarterly backfills support the original 25 issuers. Finish the labeled section and hand-checked fact samples. | Backfill three fiscal years across 25 issuers in under 60 min and repeat without duplicates. Check at least 50 labeled sections across 10 filings and 40 hand-checked XBRL values across at least two issuers. Meet the original 95% section and 98% fact targets. |
+| 1 · Ingestion (Phase 1) | Annual and quarterly backfills support the original 25 issuers. Section and fact samples pass locally. Complete independent verification. | Backfill three fiscal years across 25 issuers in under 60 min and repeat without duplicates. Check at least 50 labeled sections across 10 filings and 40 hand-checked XBRL values across at least two issuers. Meet the original 95% section and 98% fact targets. |
 | 2 · Retrieval and reference data (Phases 2–3) | Label 60–80 retrieval queries. Measure dense, lexical, fused and reranked results on the same labels and profile warm latency separately. In parallel, complete the 25 human-authored sprint answers, then expand to the full stratified dataset and seal the holdout. | Publish recall@10, MRR@10, nDCG@5 and warm p95 for each retrieval configuration. Validate the split, source citations and at least 20 unanswerables. Add the faithfulness judge, trace/cost recording and CI replay. |
 | 3 · Fast answers and web (Phases 4 and 6) | Record a live development run once model spend is approved. Add filter-scoped cache invalidation, cost metadata, source highlighting, local history and accessibility checks to the existing ask flow. | Report answer quality, abstention, cost and warm/cached latency. Exercise a cited answer through the browser and inspect its source span. |
 | 4 · Routing and calculations (Phases 5 and 7) | Build the heuristic router and deterministic Decimal table operations for deltas, growth and ratios. Wire the planner and retrieval steps into the deep route. Train the classifier after its human-reviewed training and test sets exist. | Check both source periods for every derived value. Run the 10 deep-path scenarios and report held-out router accuracy, macro-F1 and numeric misroutes. |
 | 5 · Verification (Phase 8) | Add prose entailment, bounded regeneration and a 40-answer perturbation set. Run the four combinations of router and verifier on the same development questions. | Publish catch rate, false-positive rate, faithfulness, numeric accuracy, cost and latency. Run the sealed holdout for the first time at the Phase 8 gate. |
 | 6 · Operations and release (Phases 9–10) | Finish the risk-factor diff, source viewer and run inspector. Add budgets, rate limits, load tests, backup/restore and nightly regression checks. Then deploy the demo, verify a fresh setup and record the walkthrough. | Verify five scripted queries on the hosted stack, five green nightlies, the 20-user load check, and the 15-minute fresh-machine setup. Publish measured results and release tags. |
 
-Phase 1 still needs the labeled section accuracy sample and the hand-checked
-XBRL sample specified in its gate. Include a January or July fiscal year end,
-a filing with quarter and YTD figures in the same statement, and filings with
-different heading layouts. Quarterly numeric answers still need a period-aware
-request and verifier.
+Phase 1 scored 60/60 on the labeled section sample and 47/47 on the
+transcribed XBRL sample. Run `make eval-ingestion` to reproduce both results.
+The formal gate still requires independent QA and code review. Quarterly
+numeric answers still need a period-aware request and verifier.
 
 ---
 
@@ -254,30 +253,31 @@ test` works; gatekeeper + code-reviewer PASS.
 fetch 10-K/10-Q filings, extract clean sections, and load normalized XBRL facts.
 
 **Build**
-- [ ] `EdgarClient`: httpx, token-bucket ≤ 10 req/s, `User-Agent: FilingLens/<ver>
+- [x] `EdgarClient`: httpx, token-bucket ≤ 10 req/s, `User-Agent: FilingLens/<ver>
       (<your email>)`, retries with backoff + jitter, on-disk raw cache keyed by URL.
-- [ ] Universe config (tickers ↔ CIKs) + submissions-API filing discovery
+- [x] Universe config (tickers ↔ CIKs) + submissions-API filing discovery
       (10-K, 10-Q, ignore amendments in v1 but record them).
-- [ ] `SectionParser`: primary-doc HTML → canonical sections (Item 1, 1A, 2, 3, 7,
-      7A, 8 for 10-K; Part I Items 1–4 / Part II for 10-Q). Two-strategy approach:
-      anchor/ToC-based, falling back to header-regex on normalized text. Output:
+- [x] `SectionParser`: primary-doc HTML → canonical sections (Item 1, 1A, 2, 3, 7,
+      7A, 8 for 10-K; Part I Items 1–4 / Part II for 10-Q). The parser uses heading
+      order on normalized text and consults linked annual contents when the
+      heading order is ambiguous. Output:
       section id, title, char span into normalized doc, text.
-- [ ] `XbrlFacts` loader: companyfacts JSON → `facts` table (cik, tag, unit, fiscal
+- [x] `XbrlFacts` loader: companyfacts JSON → `facts` table (cik, tag, unit, fiscal
       year, fiscal period, start/end dates, value as Decimal, accession, frame),
       deduped by (accn, tag, period, unit).
-- [ ] Persistence: `filings`, `sections`, `facts` tables + Alembic migration;
+- [x] Persistence: `filings`, `sections`, `facts` tables + Alembic migration;
       idempotent upserts; `backfill` CLI with progress + structured logs.
 
 **Tests first**
-- [ ] Commit 5 real fixture filings (mix of eras/formats — EDGAR data is public
+- [x] Commit 5 real fixture filings (mix of eras/formats — EDGAR data is public
       domain) + hand-labeled expected sections as JSON expectation files.
-- [ ] `test_rate_limiter_never_exceeds_10_rps` (property test, fake clock).
-- [ ] `test_client_retries_on_5xx_and_gives_up_after_n` (respx).
-- [ ] Per-fixture section tests: exact boundaries vs labels + text-hash snapshot.
-- [ ] Property tests: sections non-overlapping; spans reconstruct source text.
-- [ ] XBRL: 40+ hand-checked values across 2 companies (read them off the actual
+- [x] `test_rate_limiter_never_exceeds_10_rps` (property test, fake clock).
+- [x] `test_client_retries_on_5xx_and_gives_up_after_n` (respx).
+- [x] Per-fixture section tests: exact boundaries vs labels + text-hash snapshot.
+- [x] Property tests: sections non-overlapping; spans reconstruct source text.
+- [x] XBRL: 40+ hand-checked values across 2 companies (read them off the actual
       filings yourself) → exact-match tests, including a fiscal≠calendar company.
-- [ ] `test_backfill_is_idempotent` (run twice → identical row counts).
+- [x] `test_backfill_is_idempotent` (run twice → identical row counts).
 
 **Exit gate:** full backfill (25 companies × 3 fiscal years) completes locally;
 zero rate-limit violations in logs; gatekeeper + code-reviewer PASS.
