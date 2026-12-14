@@ -64,7 +64,7 @@ def _cmd_validate(args: argparse.Namespace) -> int:
     return 0
 
 
-def _selected_items(args: argparse.Namespace) -> list[GoldenItem]:
+def _selected_items(args: argparse.Namespace) -> tuple[GoldenItem, ...]:
     items = load_golden(Path(args.golden))
     if args.subset is None:
         return items
@@ -73,7 +73,7 @@ def _selected_items(args: argparse.Namespace) -> list[GoldenItem]:
             f"cannot select {args.subset} items from {len(items)} references"
         )
     indices = sorted(random.Random(args.seed).sample(range(len(items)), args.subset))
-    return [items[index] for index in indices]
+    return tuple(items[index] for index in indices)
 
 
 def _cmd_run(args: argparse.Namespace) -> int:
