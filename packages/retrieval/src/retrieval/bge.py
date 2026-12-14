@@ -14,6 +14,7 @@ and unit-testable offline (inject a fake encoder); the real
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from threading import Lock
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -50,9 +51,13 @@ class BgeEmbedder:
         from sentence_transformers import SentenceTransformer
 
         model = SentenceTransformer(settings.embedding_model)
+        encode_lock = Lock()
 
         def encode(texts: list[str]) -> list[list[float]]:
-            return [[float(x) for x in row] for row in model.encode(texts)]
+            # The shared tokenizer and model are used by multiple API worker threads.
+            with encode_lock:
+                rows = model.encode(texts)
+            return [[float(x) for x in row] for row in rows]
 
         return cls(
             dimension=settings.embedding_dimension,
