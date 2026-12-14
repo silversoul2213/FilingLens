@@ -293,3 +293,27 @@ def test_record_failure_leaves_no_partial_file(
 
     assert "gq-001" in capsys.readouterr().err
     assert not replay.exists()
+
+
+def test_seeded_replay_subset_is_reproducible(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    golden = write_golden(tmp_path / "golden.jsonl", VALID_ITEMS)
+    replay = write_replay(tmp_path / "replay.jsonl")
+    base = [
+        "run",
+        "--golden",
+        str(golden),
+        "--replay",
+        str(replay),
+        "--git-sha",
+        "fixture",
+    ]
+    args = [*base, "--subset", "1", "--seed", "13"]
+    assert main(args) == 0
+    first = capsys.readouterr().out
+    assert "n=1 total" in first
+    assert main(args) == 0
+    assert capsys.readouterr().out == first
+    assert main([*base, "--subset", "3"]) == 1
+    assert "cannot select 3" in capsys.readouterr().err
