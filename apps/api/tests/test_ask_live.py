@@ -193,3 +193,21 @@ async def test_live_fact_reader_normalizes_sec_eps_unit(require_db: None) -> Non
         "USD/share",
         date(2023, 9, 30),
     )
+
+
+async def test_live_alphabet_fy2025_uses_revenue_tag_from_the_filing() -> None:
+    from decimal import Decimal
+
+    from api.db import build_engine, make_sessionmaker
+    from api.repos.facts import SqlFactReader
+    from common.config import get_settings
+
+    engine = build_engine(get_settings().database_url)
+    try:
+        row = await SqlFactReader(make_sessionmaker(engine)).annual_fact(
+            "0001652044-26-000018", "GOOGL", 2025, "revenue"
+        )
+    finally:
+        await engine.dispose()
+    assert row is not None
+    assert (row.tag, row.value) == ("Revenues", Decimal("402836000000"))
