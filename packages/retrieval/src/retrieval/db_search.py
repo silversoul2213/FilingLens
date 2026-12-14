@@ -79,15 +79,17 @@ class DbHybridSearcher:
     ) -> list[RetrievedChunk]:
         if k <= 0:
             raise ValueError("k must be positive")
-        filter_sql, filter_params = _filter_clause(filters)
-        dense = self._dense_leg(query, filter_sql, filter_params)
-        lexical = self._lexical_leg(query, filter_sql, filter_params)
-        fused = reciprocal_rank_fusion(dense, lexical, k=self._rrf_k)
-        return fused[:k]
+        return self.fuse(
+            self.search_dense(query, filters), self.search_lexical(query, filters)
+        )[:k]
 
-    def _dense_leg(
-        self, query: str, filter_sql: str, filter_params: dict[str, object]
-    ) -> list[Chunk]:
+    def fuse(
+        self, dense: Sequence[Chunk], lexical: Sequence[Chunk]
+    ) -> list[RetrievedChunk]:
+        return reciprocal_rank_fusion(dense, lexical, k=self._rrf_k)
+
+    def search_dense(self, query: str, filters: SearchFilters) -> list[Chunk]:
+        filter_sql, filter_params = _filter_clause(filters)
         sql = text(
             f"SELECT {_CHUNK_COLUMNS} FROM chunks "
             f"WHERE TRUE{filter_sql} "
@@ -102,9 +104,8 @@ class DbHybridSearcher:
         rows = self._session.execute(sql, params).mappings()
         return [_row_to_chunk(dict(row)) for row in rows]
 
-    def _lexical_leg(
-        self, query: str, filter_sql: str, filter_params: dict[str, object]
-    ) -> list[Chunk]:
+    def search_lexical(self, query: str, filters: SearchFilters) -> list[Chunk]:
+        filter_sql, filter_params = _filter_clause(filters)
         sql = text(
             f"SELECT {_CHUNK_COLUMNS} FROM chunks "
             "WHERE tsv @@ websearch_to_tsquery('english', :q)"
