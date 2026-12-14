@@ -149,6 +149,10 @@ numeric verifier. Faithfulness from live model responses remains unmeasured.
 - `make gate` passed lint, strict type checking and 458 tests with 92.67% coverage.
 - Nine live-corpus tests passed. The web passed ten unit tests, three mocked
   Playwright scenarios, lint, type checking and a production build.
+- The production browser also passed a local smoke against FastAPI and the
+  seeded database. It computed the Apple annual delta, opened the matching
+  section highlight and compared the Apple annual risk disclosures. The test
+  made zero model API calls.
 - The final annual corpus rerun matched 8/8 ledger values, found 8/8 exact
   figures with their accessions in the first eight chunks, accepted all eight
   valid claims and rejected 48/48 corruptions. Retrieval p50 was 0.04 s
